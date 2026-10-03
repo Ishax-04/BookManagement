@@ -54,6 +54,8 @@ protected:
     // Subclasses append their own fields (one "  key: value" line each).
     virtual void printDetails(std::ostream& os) const;
     static void requirePositive(int quantity);
+    // Print items: 10% off the whole order when 10 or more copies are bought.
+    static Money applyPrintBulkDiscount(Money total, int copies);
 
 private:
     std::string id_;

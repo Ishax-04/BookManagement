@@ -24,10 +24,14 @@ ElectronicResource::ElectronicResource(std::string id, std::string title,
     if (platformFee_.isNegative())
         throw std::invalid_argument("platform fee must not be negative");
 }
-
+namespace {
+constexpr int kFullPriceSeats = 50;  // seats beyond this cost half price
+}
 Money ElectronicResource::costFor(int seats) const {
     requirePositive(seats);
-    return platformFee_ + unitPrice() * seats;
+    const int fullPriceSeats = seats < kFullPriceSeats ? seats : kFullPriceSeats;
+    const int halfPriceSeats = seats - fullPriceSeats;
+    return platformFee_ + unitPrice() * fullPriceSeats + (unitPrice() * halfPriceSeats).scaled(1, 2);
 }
 
 void ElectronicResource::printDetails(std::ostream& os) const {

@@ -39,9 +39,18 @@ void Resource::requirePositive(int quantity) {
     if (quantity <= 0) throw std::invalid_argument("quantity must be positive");
 }
 
+namespace {
+constexpr int kBulkThreshold = 10;            // copies needed for the discount
+constexpr std::int64_t kBulkPercentPaid = 90;  // 100% - 10%
+}  // namespace
+
+Money Resource::applyPrintBulkDiscount(Money total, int copies) {
+    return copies >= kBulkThreshold ? total.scaled(kBulkPercentPaid, 100) : total;
+}
+
 Money Resource::costFor(int quantity) const {
     requirePositive(quantity);
-    return unitPrice_ * quantity;
+    return applyPrintBulkDiscount(unitPrice_ * quantity, quantity);
 }
 
 void Resource::print(std::ostream& os) const {

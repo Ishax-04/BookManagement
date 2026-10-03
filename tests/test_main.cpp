@@ -232,6 +232,33 @@ static void testHardcoverPricing() {
     assert(r.costFor(1) == Money::of(120));
     assert(Money::of(10).scaled(120, 100) == Money::of(12));
 }
+static void testBulkDiscounts() {
+    Book b("B", "T", {"A"}, "i", "P", 2020, Money::of(100));
+    assert(b.costFor(9) == Money::of(900));
+    assert(b.costFor(10) == Money::of(900));  // 1000 - 10%
+    assert(b.costFor(20) == Money::of(1800));
+    Book h("H", "T", {"A"}, "i", "P", 2020, Money::of(100), 1, Binding::Hardcover);
+    assert(h.costFor(10) == Money::of(1080));  // 1000 * 1.2 * 0.9
+
+    Journal j("J", "T", "i", "P", 2026, Money::of(100), 12, 2);
+    assert(j.costFor(5) == Money::of(1000));
+    assert(j.costFor(10) == Money::of(1800));  // 2000 - 10%
+
+    Thesis t("T", "T", "U", "PhD", "S", 2024, Money::of(10));
+    assert(t.costFor(9) == Money::of(90));
+    assert(t.costFor(10) == Money::of(90));  // 100 - 10%
+
+    ElectronicResource e("E", "DB", "P", 2026, Money::of(10), "url",
+                         LicenseModel::AnnualSubscription, Money::of(100));
+    assert(e.costFor(10) == Money::of(200));  // no print discount for e-resources
+    assert(e.costFor(50) == Money::of(600));
+    assert(e.costFor(51) == Money::of(605));  // 51st seat at half price
+    assert(e.costFor(100) == Money::of(850));  // 100 + 500 + 50 * 5
+
+    EBook eb("EB", "T", {"A"}, "i", "P", 2020, Money::of(20), "url", FileFormat::PDF,
+             false);
+    assert(eb.costFor(52) == Money::of(1020));  // inherited: 50 * 20 + 2 * 10
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -242,6 +269,7 @@ int main() {
     testEBook();
     testAudioBookAndThesis();
     testHardcoverPricing();
+    testBulkDiscounts();
     std::cout << "All tests passed\n";
     return 0;
 }

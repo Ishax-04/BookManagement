@@ -29,10 +29,12 @@ constexpr std::int64_t kHardcoverPercent = 120;  // 100% + 20% surcharge
 }
 
 Money Book::costFor(int copies) const {
-    const Money base = Resource::costFor(copies);  // validates, unitPrice * copies
-    if (binding_ == Binding::Hardcover) return base.scaled(kHardcoverPercent, 100);
-    return base;
+    requirePositive(copies);
+    Money total = unitPrice() * copies;
+    if (binding_ == Binding::Hardcover) total = total.scaled(kHardcoverPercent, 100);
+    return applyPrintBulkDiscount(total, copies);
 }
+
 void Book::printDetails(std::ostream& os) const {
     os << "  authors: " << joinAuthors(authors_) << "\n"
        << "  isbn: " << isbn_ << "\n"
