@@ -22,17 +22,22 @@ int main() {
                                         Money::of(400), "https://licensing.example/matlab",
                                         LicenseModel::Perpetual);
     catalog.emplace<Journal>("J001", "Communications of the ACM", "0001-0782", "ACM", 2026,
-                           Money::of(300), 12, 2);                                    
+                           Money::of(300), 12, 2);    
+    catalog.emplace<EBook>("E001", "Design Patterns", std::vector<std::string>{"Gamma", "Helm"},
+                         "978-0201633610", "Addison-Wesley", 1994, Money::of(80),
+                         "https://ebooks.example/dp", FileFormat::EPUB, true,
+                         LicenseModel::AnnualSubscription, Money::of(500));                                                       
 
     std::cout << "=== Catalog ===\n";
     for (const Resource* r : catalog.all()) std::cout << r->summary() << "\n";
 
     std::cout << "\n=== Details of R001 ===\n" << catalog.get("R001");
 
-    Budget budget(Money::of(20000));
+    Budget budget(Money::of(30000));
     budget.setQuota(ResourceCategory::Book, {10, Money::of(8000)});
     budget.setQuota(ResourceCategory::ElectronicResource, {40, Money::of(12000)});
     budget.setQuota(ResourceCategory::Journal, {3, Money::of(2000)});
+    budget.setQuota(ResourceCategory::EBook, {10, Money::of(2000)});
 
     AcquisitionManager acq(catalog, budget);
 
@@ -49,6 +54,7 @@ int main() {
         {"R002", 15},  // 6000  ok  -> e-resource spend 11000
         {"R002", 5},   // 2000  rejected: e-resource spend quota (1000 left)
         {"J001", 2},   // 1200 ok (300 x 2 copies x 2 years)
+        {"E001", 5},   // 900 ok (500 fee + 5 seats x 80)
         {"X999", 1},   // rejected: unknown id
     });
 

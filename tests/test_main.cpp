@@ -167,6 +167,30 @@ static void testJournal() {
     b.setQuota(ResourceCategory::Journal, {2, Money::of(500)});
     assert(!b.check(ResourceCategory::Journal, 3, Money::of(10)).empty());
 }
+static void testEBook() {
+    EBook e("E1", "Design Patterns", {"Gamma", "Helm"}, "978-0201633610", "AW", 1994,
+            Money::of(20), "url", FileFormat::EPUB, true,
+            LicenseModel::AnnualSubscription, Money::of(100));
+    assert(e.category() == ResourceCategory::EBook);
+    assert(e.isDigital());
+    assert(e.costFor(5) == Money::of(200));  // inherited: 100 fee + 20 * 5
+    assert(e.format() == FileFormat::EPUB && e.drmProtected());
+
+    const ElectronicResource& base = e;  // usable as its base class
+    assert(base.platformFee() == Money::of(100));
+
+    std::ostringstream os;
+    os << e;
+    const std::string text = os.str();
+    assert(text.find("platform fee: 100.00") != std::string::npos);  // inherited
+    assert(text.find("format: EPUB") != std::string::npos);          // new
+    assert(text.find("platform fee") < text.find("format: EPUB"));   // parent first
+
+    Budget b(Money::of(1000));
+    b.setQuota(ResourceCategory::EBook, {1, Money::of(500)});
+    assert(!b.check(ResourceCategory::EBook, 2, Money::of(10)).empty());
+    assert(b.check(ResourceCategory::ElectronicResource, 2, Money::of(10)).empty());
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -174,6 +198,7 @@ int main() {
     testBudget();
     testAcquisition();
     testJournal();
+    testEBook();
     std::cout << "All tests passed\n";
     return 0;
 }
