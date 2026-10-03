@@ -33,7 +33,7 @@ bool AcquisitionManager::canPurchase(const std::string& id, int quantity,
         if (quantity <= 0)
             why = "quantity must be positive";
         else
-            why = budget_.check(r->category(), quantity, price(*r, quantity).total);
+            why = budget_.check(r->category(), quantity, price(*r, quantity).total, id);
     } else {
         why = "resource not found: " + id;
     }
@@ -54,7 +54,7 @@ PurchaseRecord& AcquisitionManager::record(const Resource* r, const std::string&
 const PurchaseRecord& AcquisitionManager::purchase(const std::string& id, int quantity) {
     const Resource& r = catalog_.get(id);        // may throw NotFoundError
     const PriceQuote q = price(r, quantity);     // may throw invalid_argument
-    budget_.commit(r.category(), quantity, q.total);  // may throw quota/budget errors
+    budget_.commit(r.category(), quantity, q.total, id);  // may throw quota/budget errors
     catalog_.addHoldings(id, quantity);
     return record(&r, id, quantity, q, true, {});
 }
@@ -73,7 +73,7 @@ std::vector<PurchaseRecord> AcquisitionManager::processBatch(
             why = "quantity must be positive";
         } else {
             q = price(*r, req.quantity);
-            why = budget_.check(r->category(), req.quantity, q.total);
+            why = budget_.check(r->category(), req.quantity, q.total, req.resourceId);
         }
 
         if (why.empty()) {

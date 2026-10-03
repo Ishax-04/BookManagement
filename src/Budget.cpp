@@ -1,3 +1,4 @@
+
 #include "bookmgmt/Budget.h"
 
 #include <iomanip>
@@ -23,7 +24,7 @@ Budget::Budget(Money total) : total_(total) {
 }
 
 void Budget::setQuota(ResourceCategory c, Quota q) {
-    if (q.maxUnits < 0 || q.maxSpend.isNegative())
+    if (q.maxUnits < 0 || q.maxSpend.isNegative() || (q.maxTitles && *q.maxTitles < 0))
         throw std::invalid_argument("quota limits must not be negative");
     quotas_[c] = q;
 }
@@ -53,8 +54,20 @@ std::optional<Money> Budget::spendRemaining(ResourceCategory c) const {
     return q->maxSpend - usageFor(c).spent;
 }
 
+std::optional<int> Budget::titlesRemaining(ResourceCategory c) const {
+    auto q = quotaFor(c);
+    if (!q || !q->maxTitles) return std::nullopt;
+    return *q->maxTitles - usageFor(c).titles;
+}
+
+bool Budget::isNewTitle(ResourceCategory c, const std::string& titleId) const {
+    if (titleId.empty()) return false;  // unknown title: not counted
+    auto it = titles_.find(c);
+    return it == titles_.end() || it->second.count(titleId) == 0;
+}
+
 Budget::Failure Budget::evaluate(ResourceCategory c, int units, Money cost,
-                                 std::string& why) const {
+                                 const std::string& titleId, std::string& why) const {
     if (units <= 0) {
         why = "quantity must be positive";
         return Failure::BadInput;
@@ -73,6 +86,11 @@ Budget::Failure Budget::evaluate(ResourceCategory c, int units, Money cost,
               cost.toString() + ", " + left->toString() + " remaining";
         return Failure::Quota;
     }
+    if (auto left = titlesRemaining(c); left && isNewTitle(c, titleId) && *left < 1) {
+        why = std::string(categoryName(c)) + " title quota exceeded: at most " +
+              std::to_string(*quotaFor(c)->maxTitles) + " different titles allowed";
+        return Failure::Quota;
+    }
     if (cost > remaining()) {
         why = "overall budget exceeded: cost " + cost.toString() + ", " +
               remaining().toString() + " remaining";
@@ -82,15 +100,17 @@ Budget::Failure Budget::evaluate(ResourceCategory c, int units, Money cost,
     return Failure::None;
 }
 
-std::string Budget::check(ResourceCategory c, int units, Money cost) const {
+std::string Budget::check(ResourceCategory c, int units, Money cost,
+                          const std::string& titleId) const {
     std::string why;
-    evaluate(c, units, cost, why);
+    evaluate(c, units, cost, titleId, why);
     return why;
 }
 
-void Budget::commit(ResourceCategory c, int units, Money cost) {
+void Budget::commit(ResourceCategory c, int units, Money cost,
+                    const std::string& titleId) {
     std::string why;
-    switch (evaluate(c, units, cost, why)) {
+    switch (evaluate(c, units, cost, titleId, why)) {
         case Failure::None: break;
         case Failure::BadInput: throw std::invalid_argument(why);
         case Failure::Quota: throw QuotaExceededError(why);
@@ -99,6 +119,10 @@ void Budget::commit(ResourceCategory c, int units, Money cost) {
     Usage& u = usage_[c];
     u.units += units;
     u.spent += cost;
+    if (isNewTitle(c, titleId)) {
+        titles_[c].insert(titleId);
+        ++u.titles;
+    }
     spent_ += cost;
 }
 
@@ -106,7 +130,7 @@ void Budget::print(std::ostream& os) const {
     os << "Budget: total " << total_ << ", spent " << spent_ << ", remaining "
        << remaining() << "\n";
     os << std::left << std::setw(22) << "  Category" << std::setw(18) << "Units used/max"
-       << "Spend used/max\n";
+       << std::setw(22) << "Spend used/max" << "Titles used/max\n";
     for (ResourceCategory c : kAllCategories) {
         const Usage u = usageFor(c);
         const auto q = quotaFor(c);
@@ -114,8 +138,11 @@ void Budget::print(std::ostream& os) const {
             std::to_string(u.units) + "/" + (q ? std::to_string(q->maxUnits) : "-");
         const std::string spend =
             u.spent.toString() + "/" + (q ? q->maxSpend.toString() : "-");
-        os << "  " << std::setw(20) << categoryName(c) << std::setw(18) << units << spend
-           << "\n";
+        const std::string titles =
+            std::to_string(u.titles) + "/" +
+            (q && q->maxTitles ? std::to_string(*q->maxTitles) : "-");
+        os << "  " << std::setw(20) << categoryName(c) << std::setw(18) << units
+           << std::setw(22) << spend << titles << "\n";
     }
 }
 
