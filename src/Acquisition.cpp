@@ -1,4 +1,3 @@
-
 #include "bookmgmt/Acquisition.h"
 
 #include <iomanip>
@@ -8,6 +7,22 @@
 #include "bookmgmt/Exceptions.h"
 
 namespace bookmgmt {
+
+namespace {
+// Adds up one Money field over the history: approved purchases count as
+// positive, cancellations as negative.
+Money sumApproved(const std::vector<PurchaseRecord>& history, Money PurchaseRecord::*field) {
+    Money sum;
+    for (const auto& rec : history) {
+        if (!rec.approved) continue;
+        if (rec.isCancellation)
+            sum -= rec.*field;
+        else
+            sum += rec.*field;
+    }
+    return sum;
+}
+}  // namespace
 
 AcquisitionManager::AcquisitionManager(Catalog& catalog, Budget& budget)
     : catalog_(catalog), budget_(budget) {}
@@ -59,6 +74,32 @@ const PurchaseRecord& AcquisitionManager::purchase(const std::string& id, int qu
     return record(&r, id, quantity, q, true, {});
 }
 
+const PurchaseRecord& AcquisitionManager::cancel(int orderNo) {
+    const PurchaseRecord* found = nullptr;
+    for (const auto& rec : history_)
+        if (rec.orderNo == orderNo) found = &rec;
+    if (!found) throw OrderNotFoundError(orderNo);
+
+    const std::string label = "order #" + std::to_string(orderNo);
+    if (found->isCancellation || !found->approved)
+        throw OrderNotCancellableError(label + " is not an approved purchase");
+    if (cancelled_.count(orderNo))
+        throw OrderNotCancellableError(label + " has already been cancelled");
+
+    const PurchaseRecord original = *found;  // copy: history_ may reallocate below
+    const Resource& r = catalog_.get(original.resourceId);  // may throw NotFoundError
+    budget_.refund(original.category, original.quantity, original.cost, original.resourceId);
+    catalog_.addHoldings(original.resourceId, -original.quantity);
+    cancelled_.insert(orderNo);
+
+    PurchaseRecord& rec =
+        record(&r, original.resourceId, original.quantity,
+               PriceQuote{original.preTaxCost, original.tax, original.cost}, true, {});
+    rec.isCancellation = true;
+    rec.cancelsOrder = orderNo;
+    return rec;
+}
+
 std::vector<PurchaseRecord> AcquisitionManager::processBatch(
     const std::vector<PurchaseRequest>& reqs) {
     std::vector<PurchaseRecord> results;
@@ -86,34 +127,27 @@ std::vector<PurchaseRecord> AcquisitionManager::processBatch(
 }
 
 Money AcquisitionManager::totalSpent() const {
-    Money sum;
-    for (const auto& rec : history_)
-        if (rec.approved) sum += rec.cost;
-    return sum;
+    return sumApproved(history_, &PurchaseRecord::cost);
 }
 
 Money AcquisitionManager::totalPreTax() const {
-    Money sum;
-    for (const auto& rec : history_)
-        if (rec.approved) sum += rec.preTaxCost;
-    return sum;
+    return sumApproved(history_, &PurchaseRecord::preTaxCost);
 }
 
 Money AcquisitionManager::totalTax() const {
-    Money sum;
-    for (const auto& rec : history_)
-        if (rec.approved) sum += rec.tax;
-    return sum;
+    return sumApproved(history_, &PurchaseRecord::tax);
 }
 
 void AcquisitionManager::printReport(std::ostream& os) const {
     os << "Order history (" << history_.size() << " orders)\n";
     for (const auto& rec : history_) {
         os << "  #" << std::setw(3) << std::left << rec.orderNo << " "
-           << (rec.approved ? "APPROVED" : "REJECTED") << "  " << std::setw(6)
-           << rec.resourceId << " x" << std::setw(3) << rec.quantity << " "
-           << std::setw(12) << std::right << rec.cost.toString() << std::left << "  "
+           << (rec.isCancellation ? "CANCELED" : rec.approved ? "APPROVED" : "REJECTED")
+           << "  " << std::setw(6) << rec.resourceId << " x" << std::setw(3)
+           << rec.quantity << " " << std::setw(12) << std::right
+           << ((rec.isCancellation ? "-" : "") + rec.cost.toString()) << std::left << "  "
            << rec.title;
+        if (rec.isCancellation) os << "  (cancels #" << rec.cancelsOrder << ")";
         if (!rec.tax.isZero())
             os << "  [pre-tax " << rec.preTaxCost << " + tax " << rec.tax << "]";
         if (!rec.approved) os << "\n        reason: " << rec.reason;

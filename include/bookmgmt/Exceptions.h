@@ -34,5 +34,17 @@ class BudgetExceededError : public LibraryError {
 public:
     using LibraryError::LibraryError;
 };
+// Thrown when cancelling an order number that does not exist.
+class OrderNotFoundError : public LibraryError {
+public:
+    explicit OrderNotFoundError(int orderNo)
+        : LibraryError("order not found: #" + std::to_string(orderNo)) {}
+};
 
+// Thrown when an order exists but cannot be cancelled: it was rejected, it is
+// itself a cancellation record, or it has already been cancelled.
+class OrderNotCancellableError : public LibraryError {
+public:
+    using LibraryError::LibraryError;
+};
 }  // namespace bookmgmt

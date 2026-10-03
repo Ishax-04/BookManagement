@@ -1,4 +1,3 @@
-
 #pragma once
 // Budget: an overall spending limit plus optional per-category purchase quotas.
 //
@@ -9,7 +8,6 @@
 #include <iosfwd>
 #include <map>
 #include <optional>
-#include <set>
 #include <string>
 
 #include "bookmgmt/Money.h"
@@ -62,6 +60,11 @@ public:
     void commit(ResourceCategory c, int units, Money cost,
                 const std::string& titleId = {});
 
+    // Undoes a purchase: gives back the units and money (and the title, once
+    // none of its units remain). Throws std::invalid_argument, changing nothing,
+    // if more is refunded than was spent in the category.
+    void refund(ResourceCategory c, int units, Money cost,
+                const std::string& titleId = {});            
     void print(std::ostream& os) const;
 
 private:
@@ -74,7 +77,7 @@ private:
     Money spent_;
     std::map<ResourceCategory, Quota> quotas_;
     std::map<ResourceCategory, Usage> usage_;
-    std::map<ResourceCategory, std::set<std::string>> titles_;  // ids bought so far
+    std::map<ResourceCategory, std::map<std::string, int>> titles_;  // units held per title id
 };
 
 }  // namespace bookmgmt

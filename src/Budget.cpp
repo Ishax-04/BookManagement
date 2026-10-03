@@ -1,4 +1,3 @@
-
 #include "bookmgmt/Budget.h"
 
 #include <iomanip>
@@ -119,11 +118,36 @@ void Budget::commit(ResourceCategory c, int units, Money cost,
     Usage& u = usage_[c];
     u.units += units;
     u.spent += cost;
-    if (isNewTitle(c, titleId)) {
-        titles_[c].insert(titleId);
-        ++u.titles;
+    if (!titleId.empty()) {
+        int& titleUnits = titles_[c][titleId];
+        if (titleUnits == 0) ++u.titles;  // first units of a new title
+        titleUnits += units;
     }
     spent_ += cost;
+}
+
+void Budget::refund(ResourceCategory c, int units, Money cost,
+                    const std::string& titleId) {
+    if (units <= 0) throw std::invalid_argument("quantity must be positive");
+    if (cost.isNegative()) throw std::invalid_argument("cost must not be negative");
+    auto usage = usage_.find(c);
+    if (usage == usage_.end() || units > usage->second.units || cost > usage->second.spent)
+        throw std::invalid_argument("refund exceeds what was spent in this category");
+
+    usage->second.units -= units;
+    usage->second.spent -= cost;
+    spent_ -= cost;
+
+    if (titleId.empty()) return;
+    auto category = titles_.find(c);
+    if (category == titles_.end()) return;
+    auto title = category->second.find(titleId);
+    if (title == category->second.end()) return;
+    title->second -= units;
+    if (title->second <= 0) {  // no units of this title left: it stops counting
+        category->second.erase(title);
+        --usage->second.titles;
+    }
 }
 
 void Budget::print(std::ostream& os) const {

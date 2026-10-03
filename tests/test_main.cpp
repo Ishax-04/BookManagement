@@ -1,6 +1,10 @@
 // Minimal self-contained test runner (plain assert, no external framework).
 // Note: assert() is disabled when NDEBUG is defined (e.g. a Release build).
 
+// Always enable assert() in this test file, even in Release builds.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <iostream>
 #include <sstream>
