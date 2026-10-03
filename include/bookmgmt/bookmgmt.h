@@ -9,5 +9,7 @@
 #include "bookmgmt/Exceptions.h"
 #include "bookmgmt/Journal.h"
 #include "bookmgmt/EBook.h"
+#include "bookmgmt/AudioBook.h"
+#include "bookmgmt/Thesis.h"
 #include "bookmgmt/Money.h"
 #include "bookmgmt/Resource.h"
