@@ -8,6 +8,7 @@
 
 #include "bookmgmt/Budget.h"
 #include "bookmgmt/Catalog.h"
+#include "bookmgmt/Tax.h"
 
 namespace bookmgmt {
 
@@ -25,14 +26,31 @@ struct PurchaseRecord {
     Money cost;
     bool approved;
     std::string reason;  // why it was rejected; empty if approved
+    Money preTaxCost;    // cost before tax
+    Money tax;           // tax added (cost == preTaxCost + tax)
+};
+
+// Price of a request: what the resource costs, the tax on it, and the total.
+struct PriceQuote {
+    Money preTax;
+    Money tax;
+    Money total;
 };
 
 class AcquisitionManager {
 public:
     AcquisitionManager(Catalog& catalog, Budget& budget);
 
-    // Price of a request without buying anything. Throws NotFoundError.
+     // Tax rates (default: no tax). Quotas and the budget are checked against
+    // the post-tax cost.
+    void setTaxPolicy(const TaxPolicy& policy) { taxPolicy_ = policy; }
+    const TaxPolicy& taxPolicy() const { return taxPolicy_; }
+
+    // Total payable for a request, including tax, without buying anything.
+    // Throws NotFoundError.
     Money quote(const std::string& id, int quantity) const;
+    // Same, split into pre-tax, tax and total.
+    PriceQuote quoteDetailed(const std::string& id, int quantity) const;
 
     // True if the purchase would be approved; if not, `reason` explains why.
     bool canPurchase(const std::string& id, int quantity,
@@ -49,17 +67,21 @@ public:
     std::vector<PurchaseRecord> processBatch(const std::vector<PurchaseRequest>& reqs);
 
     const std::vector<PurchaseRecord>& history() const { return history_; }
-    Money totalSpent() const;
+    Money totalSpent() const;   // post-tax; equals Budget::spent()
+    Money totalPreTax() const;  // approved orders before tax
+    Money totalTax() const;     // tax on approved orders
 
     void printReport(std::ostream& os) const;
 
 private:
+    PriceQuote price(const Resource& r, int quantity) const;
     PurchaseRecord& record(const Resource* r, const std::string& id, int qty,
-                           Money cost, bool approved, std::string reason);
+                           const PriceQuote& q, bool approved, std::string reason);
 
     Catalog& catalog_;
     Budget& budget_;
     std::vector<PurchaseRecord> history_;
+    TaxPolicy taxPolicy_;
     int nextOrderNo_ = 1;
 };
 

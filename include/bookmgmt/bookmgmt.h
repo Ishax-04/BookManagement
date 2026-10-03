@@ -11,5 +11,6 @@
 #include "bookmgmt/EBook.h"
 #include "bookmgmt/AudioBook.h"
 #include "bookmgmt/Thesis.h"
+#include "bookmgmt/Tax.h"
 #include "bookmgmt/Money.h"
 #include "bookmgmt/Resource.h"
