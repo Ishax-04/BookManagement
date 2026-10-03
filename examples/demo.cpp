@@ -87,5 +87,18 @@ int main() {
     } catch (const QuotaExceededError& e) {
         std::cout << "QuotaExceededError: " << e.what() << "\n";
     }
+    
+    std::cout << "\n=== Taxes (print 5%, electronic 18%) ===\n";
+    Budget taxBudget(Money::of(6000));
+    taxBudget.setQuota(ResourceCategory::Book, {10, Money::of(1000)});
+    AcquisitionManager taxed(catalog, taxBudget);
+    taxed.setTaxPolicy(TaxPolicy(500, 1800));
+    taxed.processBatch({
+        {"B001", 2},   // 900 + 45 tax = 945, within the 1000 book quota
+        {"R001", 10},  // 3500 + 630 tax = 4130
+        {"B001", 1},   // 450 + 22.50 = 472.50, rejected: only 55 of book quota left
+    });
+    
+    taxed.printReport(std::cout);
     return 0;
 }

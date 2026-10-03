@@ -259,6 +259,46 @@ static void testBulkDiscounts() {
              false);
     assert(eb.costFor(52) == Money::of(1020));  // inherited: 50 * 20 + 2 * 10
 }
+static void testTaxes() {
+    Catalog c;
+    c.emplace<Book>("B1", "Book", std::vector<std::string>{"A"}, "i", "P", 2020,
+                    Money::of(100));
+    c.emplace<ElectronicResource>("R1", "DB", "P", 2026, Money::of(10), "url",
+                                  LicenseModel::AnnualSubscription, Money::of(50));
+    Budget b(Money::of(1000));
+    b.setQuota(ResourceCategory::Book, {10, Money::of(205)});
+    AcquisitionManager acq(c, b);
+
+    assert(acq.quote("B1", 2) == Money::of(200));  // default policy: no tax
+    acq.setTaxPolicy(TaxPolicy(500, 1800));          // 5% print, 18% electronic
+
+    const PriceQuote q = acq.quoteDetailed("B1", 2);
+    assert(q.preTax == Money::of(200) && q.tax == Money::of(10) && q.total == Money::of(210));
+    assert(acq.quote("R1", 5) == Money::of(118));  // 100 + 18%
+
+    // Quotas use the post-tax cost: 200 fits the 205 quota, 210 does not.
+    std::string why;
+    assert(!acq.canPurchase("B1", 2, &why));
+    assert(why.find("spend quota") != std::string::npos);
+    assert(throwsType<QuotaExceededError>([&] { (void)acq.purchase("B1", 2); }));
+
+    const PurchaseRecord& rec = acq.purchase("B1", 1);  // 100 + 5 = 105
+    assert(rec.cost == Money::of(105) && rec.preTaxCost == Money::of(100));
+    assert(rec.tax == Money::of(5));
+    acq.purchase("R1", 5);  // 100 + 18 = 118
+
+    assert(acq.totalPreTax() == Money::of(200));
+    assert(acq.totalTax() == Money::of(23));
+    assert(acq.totalSpent() == Money::of(223));
+    assert(acq.totalSpent() == b.spent());  // budget is charged post-tax
+
+    std::ostringstream os;
+    acq.printReport(os);
+    assert(os.str().find("Total pre-tax") != std::string::npos);
+    assert(os.str().find("Total spent (post-tax): 223.00") != std::string::npos);
+
+    assert(throwsType<std::invalid_argument>([&] { (void)TaxPolicy(-1, 0); }));
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -270,6 +310,7 @@ int main() {
     testAudioBookAndThesis();
     testHardcoverPricing();
     testBulkDiscounts();
+    testTaxes();
     std::cout << "All tests passed\n";
     return 0;
 }
