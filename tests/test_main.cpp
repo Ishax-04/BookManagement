@@ -299,6 +299,54 @@ static void testTaxes() {
 
     assert(throwsType<std::invalid_argument>([&] { (void)TaxPolicy(-1, 0); }));
 }
+static void testTitleLimit() {
+    Budget b(Money::of(10000));
+    b.setQuota(ResourceCategory::Book, {100, Money::of(5000), 2});  // at most 2 titles
+    assert(*b.titlesRemaining(ResourceCategory::Book) == 2);
+
+    b.commit(ResourceCategory::Book, 1, Money::of(10), "B1");
+    b.commit(ResourceCategory::Book, 1, Money::of(10), "B2");
+    assert(b.usageFor(ResourceCategory::Book).titles == 2);
+    assert(*b.titlesRemaining(ResourceCategory::Book) == 0);
+
+    // A third different title is refused; more copies of a known title are fine.
+    assert(b.check(ResourceCategory::Book, 1, Money::of(10), "B3").find("title quota") !=
+           std::string::npos);
+    assert(b.check(ResourceCategory::Book, 5, Money::of(50), "B1").empty());
+    b.commit(ResourceCategory::Book, 5, Money::of(50), "B1");
+    assert(b.usageFor(ResourceCategory::Book).titles == 2);  // B1 not counted twice
+
+    const Money before = b.spent();
+    assert(throwsType<QuotaExceededError>([&] {
+        b.commit(ResourceCategory::Book, 1, Money::of(10), "B3");
+    }));
+    assert(b.spent() == before && b.usageFor(ResourceCategory::Book).titles == 2);
+
+    // Other categories, and quotas without a title limit, are unaffected.
+    b.setQuota(ResourceCategory::Journal, {10, Money::of(1000)});
+    assert(!b.titlesRemaining(ResourceCategory::Journal).has_value());
+    b.commit(ResourceCategory::Journal, 1, Money::of(10), "J1");
+    b.commit(ResourceCategory::Journal, 1, Money::of(10), "J2");
+    b.commit(ResourceCategory::Journal, 1, Money::of(10), "J3");
+    assert(b.usageFor(ResourceCategory::Journal).titles == 3);
+
+    // Through the AcquisitionManager.
+    Catalog c;
+    for (const char* id : {"B1", "B2", "B3"})
+        c.emplace<Book>(id, id, std::vector<std::string>{"A"}, "i", "P", 2020, Money::of(10));
+    Budget b2(Money::of(1000));
+    b2.setQuota(ResourceCategory::Book, {100, Money::of(1000), 2});
+    AcquisitionManager acq(c, b2);
+    acq.purchase("B1", 1);
+    acq.purchase("B2", 1);
+    acq.purchase("B1", 2);  // same title again: allowed
+    std::string why;
+    assert(!acq.canPurchase("B3", 1, &why));
+    assert(why.find("title quota") != std::string::npos);
+    assert(throwsType<QuotaExceededError>([&] { (void)acq.purchase("B3", 1); }));
+    const auto res = acq.processBatch({{"B1", 1}, {"B3", 1}});
+    assert(res[0].approved && !res[1].approved);
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -311,6 +359,7 @@ int main() {
     testHardcoverPricing();
     testBulkDiscounts();
     testTaxes();
+    testTitleLimit();
     std::cout << "All tests passed\n";
     return 0;
 }

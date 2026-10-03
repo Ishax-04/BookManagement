@@ -87,7 +87,6 @@ int main() {
     } catch (const QuotaExceededError& e) {
         std::cout << "QuotaExceededError: " << e.what() << "\n";
     }
-    
     std::cout << "\n=== Taxes (print 5%, electronic 18%) ===\n";
     Budget taxBudget(Money::of(6000));
     taxBudget.setQuota(ResourceCategory::Book, {10, Money::of(1000)});
@@ -98,7 +97,20 @@ int main() {
         {"R001", 10},  // 3500 + 630 tax = 4130
         {"B001", 1},   // 450 + 22.50 = 472.50, rejected: only 55 of book quota left
     });
-    
     taxed.printReport(std::cout);
+        std::cout << "\n=== Title limit (at most 2 different books) ===\n";
+    catalog.emplace<Book>("B003", "Refactoring", std::vector<std::string>{"Martin Fowler"},
+                          "978-0134757599", "Addison-Wesley", 2018, Money::of(500));
+    Budget titleBudget(Money::of(10000));
+    titleBudget.setQuota(ResourceCategory::Book, {20, Money::of(8000), 2});
+    AcquisitionManager titled(catalog, titleBudget);
+    titled.processBatch({
+        {"B001", 1},   // title 1 of 2: 450
+        {"B003", 1},   // title 2 of 2: 500
+        {"B001", 2},   // same title again is allowed: 900
+        {"B002", 1},   // a third different title: rejected
+    });
+    titled.printReport(std::cout);
+    titleBudget.print(std::cout);
     return 0;
 }
