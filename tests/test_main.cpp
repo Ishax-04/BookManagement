@@ -191,6 +191,34 @@ static void testEBook() {
     assert(!b.check(ResourceCategory::EBook, 2, Money::of(10)).empty());
     assert(b.check(ResourceCategory::ElectronicResource, 2, Money::of(10)).empty());
 }
+static void testAudioBookAndThesis() {
+    AudioBook a("A1", "Atomic Habits", "James Clear", "Penguin", 2018, Money::of(50),
+                "url", 320, LicenseModel::AnnualSubscription, Money::of(100));
+    assert(a.category() == ResourceCategory::AudioBook);
+    assert(a.isDigital());
+    assert(a.costFor(4) == Money::of(300));  // inherited: 100 fee + 50 * 4
+    assert(a.durationMinutes() == 320 && a.narrator() == "James Clear");
+    assert(throwsType<std::invalid_argument>([&] {
+        (void)AudioBook("A2", "T", "N", "P", 2020, Money::of(1), "u", 0);
+    }));
+    std::ostringstream os;
+    os << a;
+    assert(os.str().find("narrator: James Clear") != std::string::npos);
+
+    Thesis t("T1", "Deep Learning for Vision", "IIIT Delhi", "MTech", "Dr. Rao", 2025);
+    assert(t.category() == ResourceCategory::Thesis);
+    assert(!t.isDigital());
+    assert(t.unitPrice().isZero());
+    assert(t.costFor(3).isZero());  // free by default
+    assert(t.university() == "IIIT Delhi" && t.supervisor() == "Dr. Rao");
+
+    Thesis paid("T2", "T", "U", "PhD", "S", 2024, Money::of(25));
+    assert(paid.costFor(2) == Money::of(50));  // default Resource pricing
+
+    Budget b(Money::of(100));
+    b.setQuota(ResourceCategory::Thesis, {1, Money::of(0)});
+    assert(b.check(ResourceCategory::Thesis, 1, t.costFor(1)).empty());
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -199,6 +227,7 @@ int main() {
     testAcquisition();
     testJournal();
     testEBook();
+    testAudioBookAndThesis();
     std::cout << "All tests passed\n";
     return 0;
 }
