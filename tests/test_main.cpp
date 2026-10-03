@@ -147,13 +147,33 @@ static void testAcquisition() {
     assert(c.holdings("R1") == 10 && c.holdings("B1") == 3);
     assert(acq.history().size() == 6);
 }
+static void testJournal() {
+    Journal j("J1", "Nature", "0028-0836", "Springer", 2026, Money::of(100), 52, 3);
+    assert(j.category() == ResourceCategory::Journal);
+    assert(!j.isDigital());
+    assert(j.costFor(2) == Money::of(600));  // 100 * 2 copies * 3 years
+    assert(throwsType<std::invalid_argument>([&] { (void)j.costFor(0); }));
+    assert(throwsType<std::invalid_argument>([&] {
+        (void)Journal("J2", "T", "i", "P", 2026, Money::of(1), 12, 0);
+    }));
+    Journal def("J3", "T", "i", "P", 2026, Money::of(10), 12);
+    assert(def.subscriptionYears() == 1);
 
+    std::ostringstream os;
+    os << j;
+    assert(os.str().find("issn: 0028-0836") != std::string::npos);
+
+    Budget b(Money::of(1000));
+    b.setQuota(ResourceCategory::Journal, {2, Money::of(500)});
+    assert(!b.check(ResourceCategory::Journal, 3, Money::of(10)).empty());
+}
 int main() {
     testMoney();
     testResourcesAndCost();
     testCatalog();
     testBudget();
     testAcquisition();
+    testJournal();
     std::cout << "All tests passed\n";
     return 0;
 }
