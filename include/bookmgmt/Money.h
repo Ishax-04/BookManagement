@@ -21,6 +21,9 @@ public:
     double toDouble() const { return static_cast<double>(minor_) / 100.0; }
     std::string toString() const;  // "1234.50" / "-3.05"
 
+    // This amount times num/den, rounded half away from zero (den must be > 0).
+    Money scaled(std::int64_t num, std::int64_t den) const;
+    
     constexpr bool isZero() const { return minor_ == 0; }
     constexpr bool isNegative() const { return minor_ < 0; }
 

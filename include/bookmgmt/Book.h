@@ -21,7 +21,8 @@ public:
     Binding binding() const { return binding_; }
 
     ResourceCategory category() const override { return ResourceCategory::Book; }
-
+    // Hardcovers cost 20% more than the listed unit price.
+    Money costFor(int copies) const override;
 protected:
     void printDetails(std::ostream& os) const override;
 

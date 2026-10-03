@@ -11,7 +11,12 @@ Money Money::of(std::int64_t major, int minor) {
     const std::int64_t sign = major < 0 ? -1 : 1;
     return Money(major * 100 + sign * minor);
 }
-
+Money Money::scaled(std::int64_t num, std::int64_t den) const {
+    if (den <= 0) throw std::invalid_argument("denominator must be positive");
+    const std::int64_t n = minor_ * num;
+    const std::int64_t half = den / 2;
+    return Money(n >= 0 ? (n + half) / den : -((-n + half) / den));
+}
 std::string Money::toString() const {
     const std::int64_t absMinor = minor_ < 0 ? -minor_ : minor_;
     std::string s = std::to_string(absMinor / 100);

@@ -219,6 +219,19 @@ static void testAudioBookAndThesis() {
     b.setQuota(ResourceCategory::Thesis, {1, Money::of(0)});
     assert(b.check(ResourceCategory::Thesis, 1, t.costFor(1)).empty());
 }
+static void testHardcoverPricing() {
+    Book paper("P", "T", {"A"}, "i", "Pub", 2020, Money::of(100));
+    Book hard("H", "T", {"A"}, "i", "Pub", 2020, Money::of(100), 1, Binding::Hardcover);
+    assert(paper.costFor(2) == Money::of(200));
+    assert(hard.costFor(2) == Money::of(240));  // 20% more
+    assert(hard.unitPrice() == Money::of(100));  // listed price unchanged
+    Book odd("O", "T", {"A"}, "i", "Pub", 2020, Money::fromMinor(333), 1, Binding::Hardcover);
+    assert(odd.costFor(1) == Money::fromMinor(400));  // 399.6 rounds to 400
+    assert(throwsType<std::invalid_argument>([&] { (void)hard.costFor(0); }));
+    const Resource& r = hard;  // virtual dispatch
+    assert(r.costFor(1) == Money::of(120));
+    assert(Money::of(10).scaled(120, 100) == Money::of(12));
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -228,6 +241,7 @@ int main() {
     testJournal();
     testEBook();
     testAudioBookAndThesis();
+    testHardcoverPricing();
     std::cout << "All tests passed\n";
     return 0;
 }

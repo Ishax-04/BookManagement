@@ -24,7 +24,15 @@ Book::Book(std::string id, std::string title, std::vector<std::string> authors,
       binding_(binding) {
     if (edition_ < 1) throw std::invalid_argument("edition must be >= 1");
 }
+namespace {
+constexpr std::int64_t kHardcoverPercent = 120;  // 100% + 20% surcharge
+}
 
+Money Book::costFor(int copies) const {
+    const Money base = Resource::costFor(copies);  // validates, unitPrice * copies
+    if (binding_ == Binding::Hardcover) return base.scaled(kHardcoverPercent, 100);
+    return base;
+}
 void Book::printDetails(std::ostream& os) const {
     os << "  authors: " << joinAuthors(authors_) << "\n"
        << "  isbn: " << isbn_ << "\n"
