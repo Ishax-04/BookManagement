@@ -67,6 +67,15 @@ public:
                 const std::string& titleId = {});            
     void print(std::ostream& os) const;
 
+    // Q10: year-end rollover. A new budget for next year: quotas are copied,
+    // usage starts at zero, and the total is `allocation` (default: this year's
+    // total) plus carryPercent% of what is unspent. carryPercent must be 0..100.
+    Budget nextYear(int carryPercent,
+                    std::optional<Money> allocation = std::nullopt) const;
+
+    // Warning text if the category is past 80% of its unit or spend quota
+    // (empty if not, or if the category has no quota).
+    std::string warningFor(ResourceCategory c) const;
 private:
     enum class Failure { None, BadInput, Quota, Overall };
     Failure evaluate(ResourceCategory c, int units, Money cost,

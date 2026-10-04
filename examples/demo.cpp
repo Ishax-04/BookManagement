@@ -148,5 +148,17 @@ int main() {
         deptOrders.printReport(std::cout);
         depts.print(std::cout);
     }   
+        {
+        std::cout << "\n=== Quota warnings and year-end rollover ===\n";
+        Budget year1(Money::of(10000));
+        year1.setQuota(ResourceCategory::Book, {10, Money::of(8000)});
+        AcquisitionManager orders(catalog, year1);
+        orders.processBatch({{"B001", 7}, {"B001", 2}});  // 70% of units, then 90%
+        orders.printReport(std::cout);
+        std::cout << "Warning now: " << year1.warningFor(ResourceCategory::Book) << "\n";
+        std::cout << "Unspent this year: " << year1.remaining()
+                  << ", carrying 50% into next year\n";
+        year1.nextYear(50).print(std::cout);
+    }
     return 0;
 }

@@ -97,7 +97,9 @@ const PurchaseRecord& AcquisitionManager::purchase(const std::string& id, int qu
     const PriceQuote q = price(r, quantity);     // may throw invalid_argument
     budget->commit(r.category(), quantity, q.total, id);  // may throw quota/budget errors
     catalog_.addHoldings(id, quantity);
-    return record(&r, id, quantity, q, true, {}, department);
+    PurchaseRecord& rec = record(&r, id, quantity, q, true, {}, department);
+    rec.warning = budget->warningFor(r.category());
+    return rec;
 }
 
 const PurchaseRecord& AcquisitionManager::cancel(int orderNo) {
@@ -187,6 +189,7 @@ void AcquisitionManager::printReport(std::ostream& os) const {
         if (!rec.tax.isZero())
             os << "  [pre-tax " << rec.preTaxCost << " + tax " << rec.tax << "]";
         if (!rec.approved) os << "\n        reason: " << rec.reason;
+        if (!rec.warning.empty()) os << "\n        warning: " << rec.warning;
         os << "\n";
     }
     os << "Total pre-tax:          " << totalPreTax() << "\n";

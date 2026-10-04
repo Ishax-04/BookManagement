@@ -169,5 +169,35 @@ void Budget::print(std::ostream& os) const {
            << std::setw(22) << spend << titles << "\n";
     }
 }
+Budget Budget::nextYear(int carryPercent, std::optional<Money> allocation) const {
+    if (carryPercent < 0 || carryPercent > 100)
+        throw std::invalid_argument("carry-forward percentage must be between 0 and 100");
+    const Money unspent = remaining().isNegative() ? Money() : remaining();
+    const Money carried = unspent.scaled(carryPercent, 100);
+    Budget next(allocation.value_or(total_) + carried);
+    for (ResourceCategory c : kAllCategories)
+        if (auto q = quotaFor(c)) next.setQuota(c, *q);
+    return next;
+}
 
+namespace {
+constexpr int kWarnPercent = 80;  // warn once a category is past this share of a quota
+}
+
+std::string Budget::warningFor(ResourceCategory c) const {
+    const auto q = quotaFor(c);
+    if (!q) return {};
+    const Usage u = usageFor(c);
+    std::string detail;
+    if (static_cast<std::int64_t>(u.units) * 100 >
+        static_cast<std::int64_t>(q->maxUnits) * kWarnPercent)
+        detail = "units " + std::to_string(u.units) + "/" + std::to_string(q->maxUnits);
+    if (u.spent.minorUnits() * 100 > q->maxSpend.minorUnits() * kWarnPercent) {
+        if (!detail.empty()) detail += ", ";
+        detail += "spend " + u.spent.toString() + "/" + q->maxSpend.toString();
+    }
+    if (detail.empty()) return {};
+    return std::string(categoryName(c)) + " is past " + std::to_string(kWarnPercent) +
+           "% of its quota (" + detail + ")";
+}
 }  // namespace bookmgmt

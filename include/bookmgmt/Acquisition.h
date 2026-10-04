@@ -34,6 +34,7 @@ struct PurchaseRecord {
     bool isCancellation = false;  // true for the record that cancels an order
     int cancelsOrder = 0;         // order number cancelled (0 if not a cancellation)
     std::string department = {};  // department charged (empty if none)
+    std::string warning = {};     // set when the category is past 80% of a quota
 };
 
 // Price of a request: what the resource costs, the tax on it, and the total.

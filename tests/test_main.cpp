@@ -488,6 +488,71 @@ static void testDepartments() {
     assert(plain.purchase("B1", 1).approved);
     assert(throwsType<UnknownDepartmentError>([&] { (void)plain.purchase("B1", 1, "Physics"); }));
 }
+static void testQuotaWarnings() {
+    Budget b(Money::of(1000));
+    b.setQuota(ResourceCategory::Book, {10, Money::of(500)});
+    b.setQuota(ResourceCategory::Journal, {100, Money::of(100)});
+    b.setQuota(ResourceCategory::Thesis, {100, Money::of(100)});
+
+    assert(b.warningFor(ResourceCategory::Book).empty());
+    b.commit(ResourceCategory::Book, 8, Money::of(300));  // exactly 80% of the units
+    assert(b.warningFor(ResourceCategory::Book).empty());
+    b.commit(ResourceCategory::Book, 1, Money::of(10));   // 90% of the units
+    const std::string w = b.warningFor(ResourceCategory::Book);
+    assert(w.find("Book") != std::string::npos);
+    assert(w.find("units 9/10") != std::string::npos);
+    assert(w.find("spend") == std::string::npos);  // spend is only 62%
+
+    b.commit(ResourceCategory::Journal, 1, Money::of(81));  // 81% of the spend quota
+    const std::string j = b.warningFor(ResourceCategory::Journal);
+    assert(j.find("spend 81.00/100.00") != std::string::npos);
+    assert(j.find("units") == std::string::npos);
+
+    b.commit(ResourceCategory::Thesis, 1, Money::of(80));  // exactly 80% of the spend
+    assert(b.warningFor(ResourceCategory::Thesis).empty());
+    assert(b.warningFor(ResourceCategory::EBook).empty());  // no quota, no warning
+
+    // The warning is attached to approved orders and shown in the report.
+    Catalog c;
+    c.emplace<Book>("B1", "Book", std::vector<std::string>{"A"}, "i", "P", 2020,
+                    Money::of(100));
+    Budget b2(Money::of(10000));
+    b2.setQuota(ResourceCategory::Book, {10, Money::of(5000)});
+    AcquisitionManager acq(c, b2);
+    assert(acq.purchase("B1", 8).warning.empty());
+    const PurchaseRecord r = acq.purchase("B1", 1);
+    assert(r.warning.find("Book") != std::string::npos);
+    const auto res = acq.processBatch({{"B1", 1}, {"B1", 1}});
+    assert(res[0].approved && !res[0].warning.empty());
+    assert(!res[1].approved && res[1].warning.empty());
+    std::ostringstream os;
+    acq.printReport(os);
+    assert(os.str().find("warning: Book is past 80%") != std::string::npos);
+}
+
+static void testRollover() {
+    Budget b(Money::of(1000));
+    b.setQuota(ResourceCategory::Book, {10, Money::of(500), 3});
+    b.commit(ResourceCategory::Book, 4, Money::of(310), "B1");  // 690 left over
+
+    const Budget next = b.nextYear(50);  // carry 50% of 690 = 345
+    assert(next.total() == Money::of(1345));
+    assert(next.spent().isZero() && next.remaining() == Money::of(1345));
+    assert(next.usageFor(ResourceCategory::Book).units == 0);
+    const auto q = next.quotaFor(ResourceCategory::Book);
+    assert(q && q->maxUnits == 10 && q->maxSpend == Money::of(500) && q->maxTitles == 3);
+    assert(!next.quotaFor(ResourceCategory::Journal));
+
+    assert(b.spent() == Money::of(310));  // this year's budget is untouched
+    assert(b.nextYear(0).total() == Money::of(1000));
+    assert(b.nextYear(100).total() == Money::of(1690));
+    assert(b.nextYear(50, Money::of(2000)).total() == Money::of(2345));
+    assert(throwsType<std::invalid_argument>([&] { (void)b.nextYear(-1); }));
+    assert(throwsType<std::invalid_argument>([&] { (void)b.nextYear(101); }));
+
+    // Rounding: half of 10.01 is 5.005, which rounds to 5.01.
+    assert(Budget(Money::fromMinor(1001)).nextYear(50).total() == Money::fromMinor(1502));
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -503,6 +568,8 @@ int main() {
     testTitleLimit();
     testCancellation();
     testDepartments();
+    testQuotaWarnings();
+    testRollover();
     std::cout << "All tests passed\n";
     return 0;
 }
