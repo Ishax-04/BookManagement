@@ -14,6 +14,7 @@
 #include <typeinfo>
 #include <vector>
 
+#include "bookmgmt/MT26166_Lending.h"
 #include "bookmgmt/MT26166_AudioBook.h"
 #include "bookmgmt/MT26166_CatalogIO.h"
 #include "bookmgmt/MT26166_EBook.h"
@@ -857,6 +858,72 @@ static void testSaveLoad() {
     std::istringstream empty("");
     assert(loadCatalog(empty).empty());
 }
+static void testLending() {
+    Catalog c;
+    c.emplace<Book>("B1", "Book", std::vector<std::string>{"A"}, "i", "P", 2020,
+                    Money::of(100));
+    c.emplace<ElectronicResource>("R1", "DB", "P", 2026, Money::of(10), "url");
+    c.addHoldings("B1", 2);
+    c.addHoldings("R1", 3);
+    LendingDesk desk(c);
+
+    // Print copies: no more loans than copies held.
+    desk.borrow("asha", "B1");
+    desk.borrow("ravi", "B1");
+    assert(c.onLoan("B1") == 2 && c.available("B1") == 0);
+    assert(throwsType<NotAvailableError>([&] { desk.borrow("mira", "B1"); }));
+    assert(desk.hasOut("asha", "B1") && !desk.hasOut("mira", "B1"));
+    desk.giveBack("asha", "B1");
+    assert(c.onLoan("B1") == 1 && c.available("B1") == 1);
+    desk.borrow("mira", "B1");  // the returned copy goes out again
+    assert((desk.patronsOf("B1") == std::vector<std::string>{"mira", "ravi"}));
+
+    // Mistakes are refused and change nothing.
+    assert(throwsType<LendingError>([&] { desk.borrow("ravi", "B1"); }));       // already has it
+    assert(throwsType<LendingError>([&] { desk.giveBack("asha", "B1"); }));     // not borrowed
+    assert(throwsType<LendingError>([&] { desk.openSession("asha", "B1"); }));  // a print item
+    assert(throwsType<LendingError>([&] { desk.borrow("asha", "R1"); }));       // electronic
+    assert(throwsType<NotFoundError>([&] { desk.borrow("asha", "nope"); }));
+    assert(throwsType<std::invalid_argument>([&] { desk.borrow("", "B1"); }));
+    assert(c.onLoan("B1") == 2);
+
+    // Electronic resources: sessions are limited by the seats licensed.
+    desk.openSession("asha", "R1");
+    desk.openSession("ravi", "R1");
+    desk.openSession("mira", "R1");
+    assert(c.available("R1") == 0);
+    assert(throwsType<NotAvailableError>([&] { desk.openSession("zoya", "R1"); }));
+    assert(throwsType<LendingError>([&] { desk.openSession("asha", "R1"); }));  // already open
+    desk.closeSession("ravi", "R1");
+    assert(c.available("R1") == 1);
+    desk.openSession("zoya", "R1");
+    assert(throwsType<LendingError>([&] { desk.closeSession("ravi", "R1"); }));  // not open
+    assert((desk.itemsOf("asha") == std::vector<std::string>{"R1"}));
+    assert((desk.itemsOf("mira") == std::vector<std::string>{"B1", "R1"}));
+
+    // Holdings cannot drop below what is out, and an item that is out cannot be removed.
+    assert(throwsType<std::invalid_argument>([&] { c.addHoldings("B1", -1); }));  // 2 held, 2 out
+    assert(throwsType<LendingError>([&] { c.remove("B1"); }));
+    c.addHoldings("B1", 1);  // another copy bought: one is free again
+    assert(c.available("B1") == 1);
+    desk.borrow("zoya", "B1");
+    assert(throwsType<NotFoundError>([&] { (void)c.onLoan("nope"); }));
+
+    // Cancelling an order cannot take away copies that are out.
+    Catalog c2;
+    c2.emplace<Book>("B2", "Two", std::vector<std::string>{"A"}, "i2", "P", 2020,
+                     Money::of(100));
+    Budget b(Money::of(1000));
+    AcquisitionManager acq(c2, b);
+    LendingDesk desk2(c2);
+    const int order = acq.purchase("B2", 2).orderNo;
+    desk2.borrow("asha", "B2");
+    assert(throwsType<OrderNotCancellableError>([&] { (void)acq.cancel(order); }));
+    assert(c2.holdings("B2") == 2 && b.spent() == Money::of(200));  // nothing changed
+    desk2.giveBack("asha", "B2");
+    acq.cancel(order);
+    assert(c2.holdings("B2") == 0 && b.spent().isZero());
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -878,6 +945,7 @@ int main() {
     testVendors();
     testSearches();
     testSaveLoad();
+    testLending();
     std::cout << "All tests passed\n";
     return 0;
 }

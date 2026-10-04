@@ -3,7 +3,7 @@
 
 #include <iostream>
 #include <sstream>
-
+#include "bookmgmt/MT26166_Lending.h"
 #include "bookmgmt/MT26166_CatalogIO.h"
 #include "bookmgmt/bookmgmt.h"
 
@@ -220,6 +220,33 @@ int main() {
         } catch (const CatalogFormatError& e) {
             std::cout << "CatalogFormatError: " << e.what() << "\n";
         }
+    }
+        {
+        std::cout << "\n=== Lending ===\n";
+        LendingDesk desk(catalog);
+        auto attempt = [](const std::string& what, auto action) {
+            try {
+                action();
+                std::cout << "  ok      " << what << "\n";
+            } catch (const LibraryError& e) {
+                std::cout << "  refused " << what << ": " << e.what() << "\n";
+            }
+        };
+        attempt("asha borrows B003 (1 copy held)", [&] { desk.borrow("asha", "B003"); });
+        attempt("ravi borrows B003", [&] { desk.borrow("ravi", "B003"); });
+        attempt("asha returns B003", [&] { desk.giveBack("asha", "B003"); });
+        attempt("ravi borrows B003", [&] { desk.borrow("ravi", "B003"); });
+        for (int i = 1; i <= 6; ++i) {
+            const std::string patron = "reader" + std::to_string(i);
+            attempt(patron + " opens a session on E001 (5 seats)",
+                    [&] { desk.openSession(patron, "E001"); });
+        }
+        attempt("reader1 closes the session", [&] { desk.closeSession("reader1", "E001"); });
+        attempt("reader6 opens a session on E001", [&] { desk.openSession("reader6", "E001"); });
+        attempt("asha borrows the e-book E001", [&] { desk.borrow("asha", "E001"); });
+        std::cout << "  B003: " << catalog.onLoan("B003") << " of " << catalog.holdings("B003")
+                  << " copies out;  E001: " << catalog.onLoan("E001") << " of "
+                  << catalog.holdings("E001") << " seats in use\n";
     }
     return 0;
 }

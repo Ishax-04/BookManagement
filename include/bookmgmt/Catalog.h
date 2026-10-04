@@ -38,6 +38,13 @@ public:
     // Holdings: number of copies (print) or seats (electronic) owned.
     int holdings(const std::string& id) const;
     void addHoldings(const std::string& id, int units);
+    
+    // Lending: how many copies are lent out / seats are in use. Normally used
+    // through LendingDesk (MT26166_Lending.h).
+    int onLoan(const std::string& id) const;  // throws NotFoundError
+    int available(const std::string& id) const { return holdings(id) - onLoan(id); }
+    void lend(const std::string& id);      // throws NotFoundError, NotAvailableError
+    void takeBack(const std::string& id);  // throws NotFoundError, LendingError
 
     // Queries. Results are in id order and point into the catalog.
     std::vector<const Resource*> all() const;
@@ -59,6 +66,7 @@ private:
     struct Entry {
         std::unique_ptr<Resource> resource;
         int holdings = 0;
+        int onLoan = 0;  // copies lent out / seats in use
     };
     std::map<std::string, Entry> items_;
 };

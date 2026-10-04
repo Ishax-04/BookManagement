@@ -123,6 +123,9 @@ const PurchaseRecord& AcquisitionManager::cancel(int orderNo) {
     std::string why;
     Budget* budget = budgetFor(original.department, why);
     if (!budget) throw UnknownDepartmentError(why);
+        // Copies or seats that are out cannot be taken out of the holdings.
+    if (catalog_.available(original.resourceId) < original.quantity)
+        throw OrderNotCancellableError(label + " cannot be cancelled: some of its copies or seats are in use");
     budget->refund(original.category, original.quantity, original.cost, original.resourceId);
     catalog_.addHoldings(original.resourceId, -original.quantity);
     cancelled_.insert(orderNo);

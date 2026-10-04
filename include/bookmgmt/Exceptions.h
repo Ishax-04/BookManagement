@@ -52,4 +52,17 @@ class UnknownDepartmentError : public LibraryError {
 public:
     using LibraryError::LibraryError;
 };
+// Thrown when every copy of a print item is lent out, or every licensed seat
+// of an electronic resource is in use.
+class NotAvailableError : public LibraryError {
+public:
+    using LibraryError::LibraryError;
+};
+
+// Thrown for a lending request that makes no sense: wrong kind of resource,
+// already borrowed, nothing to return, ...
+class LendingError : public LibraryError {
+public:
+    using LibraryError::LibraryError;
+};
 }  // namespace bookmgmt

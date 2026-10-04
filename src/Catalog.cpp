@@ -48,7 +48,10 @@ const Resource& Catalog::get(const std::string& id) const {
 }
 
 void Catalog::remove(const std::string& id) {
-    if (items_.erase(id) == 0) throw NotFoundError(id);
+    auto it = items_.find(id);
+    if (it == items_.end()) throw NotFoundError(id);
+    if (it->second.onLoan > 0) throw LendingError("cannot remove " + id + ": it is on loan");
+    items_.erase(it);
 }
 
 int Catalog::holdings(const std::string& id) const {
@@ -62,6 +65,8 @@ void Catalog::addHoldings(const std::string& id, int units) {
     if (it == items_.end()) throw NotFoundError(id);
     if (it->second.holdings + units < 0)
         throw std::invalid_argument("holdings cannot become negative");
+    if (it->second.holdings + units < it->second.onLoan)
+        throw std::invalid_argument("holdings cannot drop below the number on loan");
     it->second.holdings += units;
 }
 
@@ -115,5 +120,28 @@ std::vector<const Resource*> Catalog::searchYears(int fromYear, int toYear) cons
     return where([fromYear, toYear](const Resource& r) {
         return r.year() >= fromYear && r.year() <= toYear;
     });
+}
+int Catalog::onLoan(const std::string& id) const {
+    auto it = items_.find(id);
+    if (it == items_.end()) throw NotFoundError(id);
+    return it->second.onLoan;
+}
+
+void Catalog::lend(const std::string& id) {
+    auto it = items_.find(id);
+    if (it == items_.end()) throw NotFoundError(id);
+    Entry& e = it->second;
+    if (e.onLoan >= e.holdings)
+        throw NotAvailableError(std::string(e.resource->isDigital() ? "no free seat" : "no copy available") +
+                                " for " + id + " (" + std::to_string(e.holdings) + " held, " +
+                                std::to_string(e.onLoan) + " in use)");
+    ++e.onLoan;
+}
+
+void Catalog::takeBack(const std::string& id) {
+    auto it = items_.find(id);
+    if (it == items_.end()) throw NotFoundError(id);
+    if (it->second.onLoan == 0) throw LendingError("nothing to take back for " + id);
+    --it->second.onLoan;
 }
 }  // namespace bookmgmt
