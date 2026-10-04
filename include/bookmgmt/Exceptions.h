@@ -47,4 +47,9 @@ class OrderNotCancellableError : public LibraryError {
 public:
     using LibraryError::LibraryError;
 };
+// Thrown when a purchase names a department that does not exist.
+class UnknownDepartmentError : public LibraryError {
+public:
+    using LibraryError::LibraryError;
+};
 }  // namespace bookmgmt

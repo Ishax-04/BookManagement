@@ -424,6 +424,70 @@ static void testCancellation() {
         b.refund(ResourceCategory::Book, 100, Money::of(1));
     }));
 }
+static void testDepartments() {
+    Catalog c;
+    c.emplace<Book>("B1", "Book", std::vector<std::string>{"A"}, "i", "P", 2020,
+                    Money::of(100));
+    DepartmentBudgets depts;
+    depts.add("Computer Science", Money::of(500));
+    depts.add("Physics", Money::of(300)).setQuota(ResourceCategory::Book, {2, Money::of(200)});
+    assert(depts.has("Physics") && !depts.has("Chemistry"));
+    assert(throwsType<std::invalid_argument>([&] { depts.add("Physics", Money::of(1)); }));
+    assert(throwsType<UnknownDepartmentError>([&] { (void)depts.get("Chemistry"); }));
+
+    AcquisitionManager acq(c, depts);
+
+    // Each department is charged to its own budget.
+    const PurchaseRecord r1 = acq.purchase("B1", 3, "Computer Science");  // 300
+    assert(r1.approved && r1.department == "Computer Science");
+    assert(depts.get("Computer Science").spent() == Money::of(300));
+    assert(depts.get("Physics").spent().isZero());
+
+    // Quotas are per department: Physics may buy at most 2 units.
+    assert(throwsType<QuotaExceededError>([&] { (void)acq.purchase("B1", 3, "Physics"); }));
+    assert(acq.purchase("B1", 2, "Physics").approved);  // 200
+    assert(depts.get("Physics").spent() == Money::of(200));
+    assert(*depts.get("Physics").unitsRemaining(ResourceCategory::Book) == 0);
+
+    // One department running out does not affect the other.
+    assert(throwsType<BudgetExceededError>(
+        [&] { (void)acq.purchase("B1", 3, "Computer Science"); }));  // 300 > 200 left
+    assert(depts.get("Computer Science").remaining() == Money::of(200));
+
+    // Unknown or missing department.
+    assert(throwsType<UnknownDepartmentError>([&] { (void)acq.purchase("B1", 1, "Chemistry"); }));
+    assert(throwsType<UnknownDepartmentError>([&] { (void)acq.purchase("B1", 1); }));
+    std::string why;
+    assert(!acq.canPurchase("B1", 1, &why, "Chemistry") && why == "unknown department: Chemistry");
+    assert(acq.canPurchase("B1", 1, nullptr, "Computer Science"));
+
+    // Batches: each request names its department.
+    const auto res = acq.processBatch({{"B1", 1, "Computer Science"},
+                                       {"B1", 1, "Chemistry"},
+                                       {"B1", 1, "Physics"}});
+    assert(res[0].approved && res[0].department == "Computer Science");
+    assert(!res[1].approved && res[1].reason == "unknown department: Chemistry");
+    assert(!res[2].approved && res[2].department == "Physics");  // Physics unit quota is full
+    assert(depts.get("Computer Science").spent() == Money::of(400));
+
+    // Cancelling refunds the department that was charged.
+    acq.cancel(r1.orderNo);
+    assert(depts.get("Computer Science").spent() == Money::of(100));
+    assert(depts.get("Physics").spent() == Money::of(200));
+    assert(acq.totalSpent() ==
+           depts.get("Computer Science").spent() + depts.get("Physics").spent());
+    assert(c.holdings("B1") == 3);  // 3 + 2 + 1 bought, 3 cancelled
+
+    std::ostringstream os;
+    acq.printReport(os);
+    assert(os.str().find("{Physics}") != std::string::npos);
+
+    // A manager with one shared budget still works as before.
+    Budget solo(Money::of(1000));
+    AcquisitionManager plain(c, solo);
+    assert(plain.purchase("B1", 1).approved);
+    assert(throwsType<UnknownDepartmentError>([&] { (void)plain.purchase("B1", 1, "Physics"); }));
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -438,6 +502,7 @@ int main() {
     testTaxes();
     testTitleLimit();
     testCancellation();
+    testDepartments();
     std::cout << "All tests passed\n";
     return 0;
 }

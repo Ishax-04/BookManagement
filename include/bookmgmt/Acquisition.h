@@ -9,6 +9,7 @@
 
 #include "bookmgmt/Budget.h"
 #include "bookmgmt/Catalog.h"
+#include "bookmgmt/Departments.h"
 #include "bookmgmt/Tax.h"
 
 namespace bookmgmt {
@@ -16,6 +17,7 @@ namespace bookmgmt {
 struct PurchaseRequest {
     std::string resourceId;
     int quantity;  // copies for print, seats for electronic
+    std::string department = {};  // department charged (empty: the manager's single budget)
 };
 
 struct PurchaseRecord {
@@ -31,6 +33,7 @@ struct PurchaseRecord {
     Money tax;           // tax added (cost == preTaxCost + tax)
     bool isCancellation = false;  // true for the record that cancels an order
     int cancelsOrder = 0;         // order number cancelled (0 if not a cancellation)
+    std::string department = {};  // department charged (empty if none)
 };
 
 // Price of a request: what the resource costs, the tax on it, and the total.
@@ -42,7 +45,10 @@ struct PriceQuote {
 
 class AcquisitionManager {
 public:
+    // One shared budget. Requests may leave the department empty.
     AcquisitionManager(Catalog& catalog, Budget& budget);
+    // One budget per department. Every request must name a department.
+    AcquisitionManager(Catalog& catalog, DepartmentBudgets& departments);
 
     // Tax rates (default: no tax). Quotas and the budget are checked against
     // the post-tax cost.
@@ -57,12 +63,15 @@ public:
 
     // True if the purchase would be approved; if not, `reason` explains why.
     bool canPurchase(const std::string& id, int quantity,
-                     std::string* reason = nullptr) const;
+                     std::string* reason = nullptr,
+                     const std::string& department = {}) const;
 
-    // Buys immediately. Throws NotFoundError, QuotaExceededError,
-    // BudgetExceededError or std::invalid_argument. On success the budget
-    // and holdings are updated and the record is added to history.
-    const PurchaseRecord& purchase(const std::string& id, int quantity);
+    // Buys immediately. Throws NotFoundError, UnknownDepartmentError,
+    // QuotaExceededError, BudgetExceededError or std::invalid_argument. On
+    // success the budget and holdings are updated and the record is added to
+    // history.
+    const PurchaseRecord& purchase(const std::string& id, int quantity,
+                                   const std::string& department = {});
 
     // Cancels an approved order: refunds the budget and quota usage and removes
     // the copies/seats from the holdings. The original record stays in history
@@ -86,11 +95,15 @@ public:
 
 private:
     PriceQuote price(const Resource& r, int quantity) const;
+    // The budget a request is charged to; nullptr (and `why` set) if there is none.
+    Budget* budgetFor(const std::string& department, std::string& why) const;
     PurchaseRecord& record(const Resource* r, const std::string& id, int qty,
-                           const PriceQuote& q, bool approved, std::string reason);
+                           const PriceQuote& q, bool approved, std::string reason,
+                           const std::string& department = {});
 
     Catalog& catalog_;
-    Budget& budget_;
+    Budget* budget_ = nullptr;                  // used when no department is named
+    DepartmentBudgets* departments_ = nullptr;  // used when a department is named
     std::vector<PurchaseRecord> history_;
     std::set<int> cancelled_;  // order numbers already cancelled
     TaxPolicy taxPolicy_;

@@ -25,7 +25,22 @@ Money sumApproved(const std::vector<PurchaseRecord>& history, Money PurchaseReco
 }  // namespace
 
 AcquisitionManager::AcquisitionManager(Catalog& catalog, Budget& budget)
-    : catalog_(catalog), budget_(budget) {}
+    : catalog_(catalog), budget_(&budget) {}
+
+AcquisitionManager::AcquisitionManager(Catalog& catalog, DepartmentBudgets& departments)
+    : catalog_(catalog), departments_(&departments) {}
+
+Budget* AcquisitionManager::budgetFor(const std::string& department,
+                                      std::string& why) const {
+    if (department.empty()) {
+        if (budget_) return budget_;
+        why = "a department is required";
+        return nullptr;
+    }
+    if (departments_ && departments_->has(department)) return &departments_->get(department);
+    why = "unknown department: " + department;
+    return nullptr;
+}
 
 PriceQuote AcquisitionManager::price(const Resource& r, int quantity) const {
     const Money pre = r.costFor(quantity);  // may throw invalid_argument
@@ -42,13 +57,18 @@ PriceQuote AcquisitionManager::quoteDetailed(const std::string& id, int quantity
 }
 
 bool AcquisitionManager::canPurchase(const std::string& id, int quantity,
-                                     std::string* reason) const {
+                                     std::string* reason,
+                                     const std::string& department) const {
     std::string why;
+    std::string departmentWhy;
+    Budget* budget = budgetFor(department, departmentWhy);
     if (const Resource* r = catalog_.find(id)) {
         if (quantity <= 0)
             why = "quantity must be positive";
+        else if (!budget)
+            why = departmentWhy;
         else
-            why = budget_.check(r->category(), quantity, price(*r, quantity).total, id);
+            why = budget->check(r->category(), quantity, price(*r, quantity).total, id);
     } else {
         why = "resource not found: " + id;
     }
@@ -58,20 +78,26 @@ bool AcquisitionManager::canPurchase(const std::string& id, int quantity,
 
 PurchaseRecord& AcquisitionManager::record(const Resource* r, const std::string& id,
                                            int qty, const PriceQuote& q, bool approved,
-                                           std::string reason) {
+                                           std::string reason,
+                                           const std::string& department) {
     history_.push_back(PurchaseRecord{
         nextOrderNo_++, id, r ? r->title() : std::string("(unknown)"),
         r ? r->category() : ResourceCategory::Book, qty, q.total, approved,
         std::move(reason), q.preTax, q.tax});
+    history_.back().department = department;
     return history_.back();
 }
 
-const PurchaseRecord& AcquisitionManager::purchase(const std::string& id, int quantity) {
+const PurchaseRecord& AcquisitionManager::purchase(const std::string& id, int quantity,
+                                                   const std::string& department) {
     const Resource& r = catalog_.get(id);        // may throw NotFoundError
+    std::string why;
+    Budget* budget = budgetFor(department, why);
+    if (!budget) throw UnknownDepartmentError(why);
     const PriceQuote q = price(r, quantity);     // may throw invalid_argument
-    budget_.commit(r.category(), quantity, q.total, id);  // may throw quota/budget errors
+    budget->commit(r.category(), quantity, q.total, id);  // may throw quota/budget errors
     catalog_.addHoldings(id, quantity);
-    return record(&r, id, quantity, q, true, {});
+    return record(&r, id, quantity, q, true, {}, department);
 }
 
 const PurchaseRecord& AcquisitionManager::cancel(int orderNo) {
@@ -88,13 +114,17 @@ const PurchaseRecord& AcquisitionManager::cancel(int orderNo) {
 
     const PurchaseRecord original = *found;  // copy: history_ may reallocate below
     const Resource& r = catalog_.get(original.resourceId);  // may throw NotFoundError
-    budget_.refund(original.category, original.quantity, original.cost, original.resourceId);
+    std::string why;
+    Budget* budget = budgetFor(original.department, why);
+    if (!budget) throw UnknownDepartmentError(why);
+    budget->refund(original.category, original.quantity, original.cost, original.resourceId);
     catalog_.addHoldings(original.resourceId, -original.quantity);
     cancelled_.insert(orderNo);
 
     PurchaseRecord& rec =
         record(&r, original.resourceId, original.quantity,
-               PriceQuote{original.preTaxCost, original.tax, original.cost}, true, {});
+               PriceQuote{original.preTaxCost, original.tax, original.cost}, true, {},
+               original.department);
     rec.isCancellation = true;
     rec.cancelsOrder = orderNo;
     return rec;
@@ -106,21 +136,26 @@ std::vector<PurchaseRecord> AcquisitionManager::processBatch(
     results.reserve(reqs.size());
     for (const auto& req : reqs) {
         const Resource* r = catalog_.find(req.resourceId);
+        std::string departmentWhy;
+        Budget* budget = budgetFor(req.department, departmentWhy);
         PriceQuote q{};
         std::string why;
         if (!r) {
             why = "resource not found: " + req.resourceId;
         } else if (req.quantity <= 0) {
             why = "quantity must be positive";
+        } else if (!budget) {
+            why = departmentWhy;
         } else {
             q = price(*r, req.quantity);
-            why = budget_.check(r->category(), req.quantity, q.total, req.resourceId);
+            why = budget->check(r->category(), req.quantity, q.total, req.resourceId);
         }
 
         if (why.empty()) {
-            results.push_back(purchase(req.resourceId, req.quantity));
+            results.push_back(purchase(req.resourceId, req.quantity, req.department));
         } else {
-            results.push_back(record(r, req.resourceId, req.quantity, q, false, why));
+            results.push_back(
+                record(r, req.resourceId, req.quantity, q, false, why, req.department));
         }
     }
     return results;
@@ -147,6 +182,7 @@ void AcquisitionManager::printReport(std::ostream& os) const {
            << rec.quantity << " " << std::setw(12) << std::right
            << ((rec.isCancellation ? "-" : "") + rec.cost.toString()) << std::left << "  "
            << rec.title;
+        if (!rec.department.empty()) os << "  {" << rec.department << "}";
         if (rec.isCancellation) os << "  (cancels #" << rec.cancelsOrder << ")";
         if (!rec.tax.isZero())
             os << "  [pre-tax " << rec.preTaxCost << " + tax " << rec.tax << "]";

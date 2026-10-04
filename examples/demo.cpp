@@ -132,6 +132,21 @@ int main() {
     } catch (const OrderNotFoundError& e) {
         std::cout << "OrderNotFoundError: " << e.what() << "\n";
     }
-        
+        {
+        std::cout << "\n=== Department budgets ===\n";
+        DepartmentBudgets depts;
+        depts.add("Computer Science", Money::of(3000));
+        depts.add("Physics", Money::of(1000))
+            .setQuota(ResourceCategory::Book, {2, Money::of(900)});
+        AcquisitionManager deptOrders(catalog, depts);
+        deptOrders.processBatch({
+            {"B001", 3, "Computer Science"},  // 1350
+            {"B001", 2, "Physics"},           // 900
+            {"B001", 1, "Physics"},           // over Physics' unit quota
+            {"B001", 1, "Chemistry"},         // no such department
+        });
+        deptOrders.printReport(std::cout);
+        depts.print(std::cout);
+    }   
     return 0;
 }
