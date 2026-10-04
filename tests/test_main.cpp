@@ -142,7 +142,7 @@ static void testAcquisition() {
     auto res = acq.processBatch({{"R1", 10}, {"R1", 100}, {"B1", 1}, {"zzz", 1}, {"B1", 0}});
     assert(res.size() == 5);
     assert(res[0].approved && res[0].cost == Money::of(150));
-    assert(!res[1].approved);  // 1050 > remaining 150
+    assert(!res[1].approved);  // 800 (seats past the 50th half price) > remaining 150
     assert(res[2].approved);
     assert(!res[3].approved && res[3].reason.find("not found") != std::string::npos);
     assert(!res[4].approved);
@@ -351,6 +351,79 @@ static void testTitleLimit() {
     const auto res = acq.processBatch({{"B1", 1}, {"B3", 1}});
     assert(res[0].approved && !res[1].approved);
 }
+static void testCancellation() {
+    Catalog c;
+    c.emplace<Book>("B1", "Book", std::vector<std::string>{"A"}, "i", "P", 2020,
+                    Money::of(100));
+    c.emplace<ElectronicResource>("R1", "DB", "P", 2026, Money::of(10), "url",
+                                  LicenseModel::AnnualSubscription, Money::of(50));
+    Budget b(Money::of(2000));
+    b.setQuota(ResourceCategory::Book, {10, Money::of(500), 2});
+    AcquisitionManager acq(c, b);
+    acq.setTaxPolicy(TaxPolicy(500, 0));  // 5% on print
+
+    const int o1 = acq.purchase("B1", 3).orderNo;  // 300 + 15 tax = 315
+    assert(b.spent() == Money::of(315) && c.holdings("B1") == 3);
+    assert(b.usageFor(ResourceCategory::Book).titles == 1);
+
+    const PurchaseRecord cr = acq.cancel(o1);  // copy: history may grow later
+    assert(cr.isCancellation && cr.approved && cr.cancelsOrder == o1);
+    assert(cr.orderNo != o1 && cr.cost == Money::of(315) && cr.quantity == 3);
+
+    // Budget, quota usage and holdings are all given back.
+    assert(b.spent().isZero() && c.holdings("B1") == 0);
+    assert(b.usageFor(ResourceCategory::Book).units == 0);
+    assert(b.usageFor(ResourceCategory::Book).spent.isZero());
+    assert(b.usageFor(ResourceCategory::Book).titles == 0);
+    assert(*b.unitsRemaining(ResourceCategory::Book) == 10);
+    assert(*b.spendRemaining(ResourceCategory::Book) == Money::of(500));
+    assert(*b.titlesRemaining(ResourceCategory::Book) == 2);
+
+    // The original record is kept, and a separate cancellation record is added.
+    assert(acq.history().size() == 2);
+    assert(!acq.history()[0].isCancellation && acq.history()[0].approved);
+    assert(acq.history()[0].cost == Money::of(315));
+    assert(acq.history()[1].isCancellation);
+    assert(acq.totalSpent().isZero() && acq.totalPreTax().isZero() && acq.totalTax().isZero());
+    assert(acq.totalSpent() == b.spent());
+
+    std::ostringstream os;
+    acq.printReport(os);
+    assert(os.str().find("CANCELED") != std::string::npos);
+    assert(os.str().find("(cancels #1)") != std::string::npos);
+
+    // Things that cannot be cancelled.
+    assert(throwsType<OrderNotCancellableError>([&] { (void)acq.cancel(o1); }));  // twice
+    assert(throwsType<OrderNotCancellableError>([&] { (void)acq.cancel(cr.orderNo); }));
+    assert(throwsType<OrderNotFoundError>([&] { (void)acq.cancel(999); }));
+    const auto rejected = acq.processBatch({{"nope", 1}});
+    assert(!rejected[0].approved);
+    assert(throwsType<OrderNotCancellableError>([&] { (void)acq.cancel(rejected[0].orderNo); }));
+    assert(b.spent().isZero());  // failed cancellations changed nothing
+
+    // The freed quota can be used again.
+    acq.purchase("B1", 4);  // 400 + 20 = 420, within the 500 spend quota
+    assert(b.spent() == Money::of(420));
+
+    // A title stays counted until all of its units are cancelled.
+    b.setQuota(ResourceCategory::Book, {10, Money::of(1000), 2});  // room for one more
+    const int o2 = acq.purchase("B1", 1).orderNo;  // second order for the same title
+    assert(b.usageFor(ResourceCategory::Book).titles == 1);
+    acq.cancel(o2);
+    assert(b.usageFor(ResourceCategory::Book).titles == 1);  // 4 units of B1 remain
+    assert(c.holdings("B1") == 4);
+
+    // Electronic resources: seats are removed from the holdings.
+    const int o3 = acq.purchase("R1", 5).orderNo;  // 50 + 50 = 100, no tax
+    assert(c.holdings("R1") == 5);
+    acq.cancel(o3);
+    assert(c.holdings("R1") == 0);
+
+    // Budget::refund refuses to refund more than was spent.
+    assert(throwsType<std::invalid_argument>([&] {
+        b.refund(ResourceCategory::Book, 100, Money::of(1));
+    }));
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -364,6 +437,7 @@ int main() {
     testBulkDiscounts();
     testTaxes();
     testTitleLimit();
+    testCancellation();
     std::cout << "All tests passed\n";
     return 0;
 }
