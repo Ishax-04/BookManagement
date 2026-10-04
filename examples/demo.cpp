@@ -112,7 +112,7 @@ int main() {
     });
     titled.printReport(std::cout);
     titleBudget.print(std::cout);
-        std::cout << "\n=== Cancellation ===\n";
+    std::cout << "\n=== Cancellation ===\n";
     Budget cancelBudget(Money::of(5000));
     cancelBudget.setQuota(ResourceCategory::Book, {10, Money::of(3000)});
     AcquisitionManager canceller(catalog, cancelBudget);
