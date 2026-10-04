@@ -35,6 +35,8 @@ public:
     const std::string& isbn() const { return isbn_; }
     FileFormat format() const { return format_; }
     bool drmProtected() const { return drmProtected_; }
+    std::vector<std::string> authorNames() const override { return authors_; }
+    std::string standardNumber() const override { return isbn_; }
 
     ResourceCategory category() const override { return ResourceCategory::EBook; }
 

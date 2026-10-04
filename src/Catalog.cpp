@@ -87,5 +87,33 @@ std::vector<const Resource*> Catalog::searchTitle(const std::string& text) const
         return lower(r.title()).find(needle) != std::string::npos;
     });
 }
+std::vector<const Resource*> Catalog::searchAuthor(const std::string& text) const {
+    const std::string needle = lower(text);
+    return where([&needle](const Resource& r) {
+        for (const std::string& author : r.authorNames())
+            if (lower(author).find(needle) != std::string::npos) return true;
+        return false;
+    });
+}
 
+std::vector<const Resource*> Catalog::searchStandardNumber(const std::string& number) const {
+    // Compare without hyphens or spaces, in upper case (an ISSN may end in X).
+    auto normalise = [](const std::string& s) {
+        std::string out;
+        for (unsigned char ch : s)
+            if (ch != '-' && !std::isspace(ch)) out += static_cast<char>(std::toupper(ch));
+        return out;
+    };
+    const std::string wanted = normalise(number);
+    return where([&](const Resource& r) {
+        return !wanted.empty() && normalise(r.standardNumber()) == wanted;
+    });
+}
+
+std::vector<const Resource*> Catalog::searchYears(int fromYear, int toYear) const {
+    if (fromYear > toYear) throw std::invalid_argument("year range is empty: from > to");
+    return where([fromYear, toYear](const Resource& r) {
+        return r.year() >= fromYear && r.year() <= toYear;
+    });
+}
 }  // namespace bookmgmt

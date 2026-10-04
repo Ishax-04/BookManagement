@@ -189,5 +189,20 @@ int main() {
         buyer.purchase("B002", 1);  // no offers: list price (hardcover)
         buyer.printReport(std::cout);
     }
+        {
+        std::cout << "\n=== Searches ===\n";
+        auto show = [](const std::string& label, const std::vector<const Resource*>& found) {
+            std::cout << "  " << label << ":";
+            for (const Resource* r : found) std::cout << " " << r->id();
+            if (found.empty()) std::cout << " (none)";
+            std::cout << "\n";
+        };
+        show("author contains \"stroustrup\"", catalog.searchAuthor("stroustrup"));
+        show("author contains \"nobody\"", catalog.searchAuthor("nobody"));
+        show("ISBN 978-0132350884", catalog.searchStandardNumber("978-0132350884"));
+        show("ISBN 9780321563842 (no hyphen)", catalog.searchStandardNumber("9780321563842"));
+        show("published 2008-2013", catalog.searchYears(2008, 2013));
+        show("published 2025-2026", catalog.searchYears(2025, 2026));
+    }
     return 0;
 }

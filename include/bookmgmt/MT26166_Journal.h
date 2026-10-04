@@ -19,6 +19,7 @@ public:
     const std::string& issn() const { return issn_; }
     int issuesPerYear() const { return issuesPerYear_; }
     int subscriptionYears() const { return subscriptionYears_; }
+    std::string standardNumber() const override { return issn_; }
 
     ResourceCategory category() const override { return ResourceCategory::Journal; }
     Money costFor(int copies) const override;

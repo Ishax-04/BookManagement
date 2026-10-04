@@ -43,6 +43,15 @@ public:
     std::vector<const Resource*> all() const;
     std::vector<const Resource*> byCategory(ResourceCategory c) const;
     std::vector<const Resource*> searchTitle(const std::string& text) const;  // case-insensitive
+    // Author names, matched as case-insensitive text inside any author's name.
+    // Only resources that have authors (books, e-books) can match.
+    std::vector<const Resource*> searchAuthor(const std::string& text) const;
+    // ISBN or ISSN, matched exactly but ignoring hyphens, spaces and case:
+    // "978-0-13-235088-4" finds the same book as "9780132350884".
+    std::vector<const Resource*> searchStandardNumber(const std::string& number) const;
+    // Resources published in [fromYear, toYear], both included.
+    // Throws std::invalid_argument if fromYear > toYear.
+    std::vector<const Resource*> searchYears(int fromYear, int toYear) const;
     std::vector<const Resource*> where(
         const std::function<bool(const Resource&)>& pred) const;
 

@@ -8,6 +8,7 @@
 #include <iosfwd>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "bookmgmt/Money.h"
 
@@ -39,6 +40,12 @@ public:
 
     virtual ResourceCategory category() const = 0;
     virtual bool isDigital() const { return false; }
+    
+    // Used by the catalog searches. The authors' names (empty if the kind of
+    // resource has no authors, e.g. a journal or a thesis).
+    virtual std::vector<std::string> authorNames() const { return {}; }
+    // ISBN for books and e-books, ISSN for journals; empty for everything else.
+    virtual std::string standardNumber() const { return {}; }
 
     // Total cost of acquiring `quantity` units of this resource.
     // "Unit" means copies for print items and user seats for electronic

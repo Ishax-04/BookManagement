@@ -19,6 +19,8 @@ public:
     const std::string& isbn() const { return isbn_; }
     int edition() const { return edition_; }
     Binding binding() const { return binding_; }
+    std::vector<std::string> authorNames() const override { return authors_; }
+    std::string standardNumber() const override { return isbn_; }
 
     ResourceCategory category() const override { return ResourceCategory::Book; }
     // Hardcovers cost 20% more than the listed unit price.

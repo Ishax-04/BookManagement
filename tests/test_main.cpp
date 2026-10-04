@@ -686,6 +686,69 @@ static void testVendors() {
     assert(plain.quote("B1", 3) == Money::of(300));
     assert(plain.purchase("B1", 1).vendor.empty());
 }
+static std::vector<std::string> idsOf(const std::vector<const Resource*>& found) {
+    std::vector<std::string> ids;
+    for (const Resource* r : found) ids.push_back(r->id());
+    return ids;
+}
+
+// One resource of every kind, used by the search tests (and by the save/load tests).
+static Catalog sampleCatalog() {
+    Catalog c;
+    c.emplace<Book>("B1", "Clean Code", std::vector<std::string>{"Robert Martin"},
+                    "978-0-13-235088-4", "PH", 2008, Money::of(450));
+    c.emplace<Book>("B2", "Design Patterns",
+                    std::vector<std::string>{"Erich Gamma", "Richard Helm"},
+                    "978-0-201-63361-0", "AW", 1994, Money::of(500), 2, Binding::Hardcover);
+    c.emplace<EBook>("E1", "Refactoring",
+                     std::vector<std::string>{"Martin Fowler", "Robert Martin"},
+                     "9780134757599", "AW", 2018, Money::of(80), "https://e",
+                     FileFormat::EPUB, true);
+    c.emplace<Journal>("J1", "Comm ACM", "0001-0782", "ACM", 2026, Money::of(300), 12, 2);
+    c.emplace<AudioBook>("A1", "Atomic Habits", "James Clear", "Avery", 2018,
+                         Money::of(50), "https://a", 320);
+    c.emplace<Thesis>("T1", "Deep | Learning \\ for\nVision", "IIIT Delhi", "PhD", "Dr. X",
+                      2025);
+    c.emplace<ElectronicResource>("R1", "IEEE", "IEEE", 2026, Money::of(150),
+                                  "https://ieee", LicenseModel::Perpetual, Money::of(2000));
+    c.addHoldings("B1", 4);
+    c.addHoldings("E1", 5);
+    c.addHoldings("J1", 2);
+    c.addHoldings("T1", 1);
+    return c;
+}
+
+static void testSearches() {
+    const Catalog c = sampleCatalog();
+
+    // By author: any author, case-insensitive, part of a name is enough.
+    assert((idsOf(c.searchAuthor("martin")) == std::vector<std::string>{"B1", "E1"}));
+    assert((idsOf(c.searchAuthor("MARTIN")) == std::vector<std::string>{"B1", "E1"}));
+    assert((idsOf(c.searchAuthor("gamma")) == std::vector<std::string>{"B2"}));
+    assert((idsOf(c.searchAuthor("Richard Helm")) == std::vector<std::string>{"B2"}));
+    assert(c.searchAuthor("nobody").empty());
+    // A narrator or a thesis supervisor is not an author.
+    assert(c.searchAuthor("clear").empty());
+    assert(c.searchAuthor("Dr. X").empty());
+
+    // By ISBN / ISSN: exact, ignoring hyphens, spaces and case.
+    assert((idsOf(c.searchStandardNumber("978-0-13-235088-4")) == std::vector<std::string>{"B1"}));
+    assert((idsOf(c.searchStandardNumber("9780132350884")) == std::vector<std::string>{"B1"}));
+    assert((idsOf(c.searchStandardNumber("978 0 13 235088 4")) == std::vector<std::string>{"B1"}));
+    assert((idsOf(c.searchStandardNumber("9780134757599")) == std::vector<std::string>{"E1"}));
+    assert((idsOf(c.searchStandardNumber("0001-0782")) == std::vector<std::string>{"J1"}));
+    assert((idsOf(c.searchStandardNumber("00010782")) == std::vector<std::string>{"J1"}));
+    assert(c.searchStandardNumber("123").empty());
+    assert(c.searchStandardNumber("").empty());
+    assert(c.searchStandardNumber("978-0-13").empty());  // exact match only, not a prefix
+
+    // By a range of years, both ends included.
+    assert((idsOf(c.searchYears(2018, 2018)) == std::vector<std::string>{"A1", "E1"}));
+    assert((idsOf(c.searchYears(1990, 2010)) == std::vector<std::string>{"B1", "B2"}));
+    assert((idsOf(c.searchYears(2025, 2026)) == std::vector<std::string>{"J1", "R1", "T1"}));
+    assert(c.searchYears(2030, 2040).empty());
+    assert(throwsType<std::invalid_argument>([&] { (void)c.searchYears(2000, 1990); }));
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -705,6 +768,7 @@ int main() {
     testRollover();
     testAllOrNothingBatch();
     testVendors();
+    testSearches();
     std::cout << "All tests passed\n";
     return 0;
 }
