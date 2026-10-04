@@ -16,6 +16,7 @@ add_library(bookmgmt
     src/MT26166_Thesis.cpp
     src/Budget.cpp
     src/Catalog.cpp
+    src/MT26166_CatalogIO.cpp
     src/Acquisition.cpp
 )
 target_include_directories(bookmgmt PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)

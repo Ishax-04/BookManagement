@@ -2,7 +2,9 @@
 // and runs a batch of purchase requests through the acquisition manager.
 
 #include <iostream>
+#include <sstream>
 
+#include "bookmgmt/MT26166_CatalogIO.h"
 #include "bookmgmt/bookmgmt.h"
 
 using namespace bookmgmt;
@@ -203,6 +205,21 @@ int main() {
         show("ISBN 9780321563842 (no hyphen)", catalog.searchStandardNumber("9780321563842"));
         show("published 2008-2013", catalog.searchYears(2008, 2013));
         show("published 2025-2026", catalog.searchYears(2025, 2026));
+    }
+        {
+        std::cout << "\n=== Save and load ===\n";
+        std::stringstream file;
+        saveCatalog(catalog, file);
+        std::cout << file.str();
+        const Catalog loaded = loadCatalog(file);
+        std::cout << "Loaded back " << loaded.size() << " resources:\n";
+        for (const Resource* r : loaded.all()) std::cout << "  " << r->summary() << "\n";
+        try {
+            std::istringstream bad("Spaceship|X1|Title|Pub|2020|100|0\n");
+            (void)loadCatalog(bad);
+        } catch (const CatalogFormatError& e) {
+            std::cout << "CatalogFormatError: " << e.what() << "\n";
+        }
     }
     return 0;
 }

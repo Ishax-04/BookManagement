@@ -10,6 +10,15 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <cstdio>
+#include <typeinfo>
+#include <vector>
+
+#include "bookmgmt/MT26166_AudioBook.h"
+#include "bookmgmt/MT26166_CatalogIO.h"
+#include "bookmgmt/MT26166_EBook.h"
+#include "bookmgmt/MT26166_Journal.h"
+#include "bookmgmt/MT26166_Thesis.h"
 
 #include "bookmgmt/bookmgmt.h"
 
@@ -749,6 +758,105 @@ static void testSearches() {
     assert(c.searchYears(2030, 2040).empty());
     assert(throwsType<std::invalid_argument>([&] { (void)c.searchYears(2000, 1990); }));
 }
+static void testSaveLoad() {
+    const Catalog original = sampleCatalog();
+    std::ostringstream out;
+    saveCatalog(original, out);
+    const std::string text = out.str();
+
+    // The format: each line starts with the resource's type.
+    assert(text.find("Book|B1|Clean Code|PH|2008|45000|4|1|Robert Martin|"
+                     "978-0-13-235088-4|1|0\n") != std::string::npos);
+    assert(text.find("\nJournal|J1|") != std::string::npos);
+    assert(text.find("\nEBook|E1|") != std::string::npos);
+    assert(text.find("\nAudioBook|A1|") != std::string::npos);
+    assert(text.find("\nThesis|T1|") != std::string::npos);
+    assert(text.find("\nElectronicResource|R1|") != std::string::npos);
+    assert(text.find("Deep \\| Learning \\\\ for\\nVision") != std::string::npos);
+    std::size_t lines = 0;
+    for (char ch : text)
+        if (ch == '\n') ++lines;
+    assert(lines == 8);  // the header and 7 resources; the newline in a title is escaped
+
+    // Loading builds an object of the same derived class, with the same data.
+    std::istringstream in(text);
+    const Catalog loaded = loadCatalog(in);
+    assert(loaded.size() == original.size());
+    for (const Resource* r : original.all()) {
+        const Resource& copy = loaded.get(r->id());
+        assert(typeid(copy) == typeid(*r));  // exactly the same class
+        assert(copy.category() == r->category());
+        assert(copy.title() == r->title() && copy.publisher() == r->publisher());
+        assert(copy.year() == r->year() && copy.unitPrice() == r->unitPrice());
+        assert(loaded.holdings(r->id()) == original.holdings(r->id()));
+    }
+
+    // The fields that belong to each derived class.
+    const auto* b2 = dynamic_cast<const Book*>(&loaded.get("B2"));
+    assert(b2 && b2->authors().size() == 2 && b2->authors()[1] == "Richard Helm");
+    assert(b2->isbn() == "978-0-201-63361-0" && b2->edition() == 2);
+    assert(b2->binding() == Binding::Hardcover);
+    assert(b2->costFor(1) == Money::of(600));  // the hardcover surcharge still applies
+
+    const auto* e1 = dynamic_cast<const EBook*>(&loaded.get("E1"));
+    assert(e1 && e1->authors().size() == 2 && e1->isbn() == "9780134757599");
+    assert(e1->format() == FileFormat::EPUB && e1->drmProtected());
+    assert(e1->accessUrl() == "https://e");
+
+    const auto* j1 = dynamic_cast<const Journal*>(&loaded.get("J1"));
+    assert(j1 && j1->issn() == "0001-0782" && j1->issuesPerYear() == 12);
+    assert(j1->subscriptionYears() == 2);
+
+    const auto* a1 = dynamic_cast<const AudioBook*>(&loaded.get("A1"));
+    assert(a1 && a1->narrator() == "James Clear" && a1->durationMinutes() == 320);
+
+    const auto* t1 = dynamic_cast<const Thesis*>(&loaded.get("T1"));
+    assert(t1 && t1->title() == "Deep | Learning \\ for\nVision");  // special characters survive
+    assert(t1->university() == "IIIT Delhi" && t1->degree() == "PhD");
+    assert(t1->supervisor() == "Dr. X");
+
+    const auto* r1 = dynamic_cast<const ElectronicResource*>(&loaded.get("R1"));
+    assert(r1 && r1->license() == LicenseModel::Perpetual);
+    assert(r1->platformFee() == Money::of(2000));
+
+    // Saving the loaded catalogue gives the same file, and searches still work.
+    std::ostringstream again;
+    saveCatalog(loaded, again);
+    assert(again.str() == text);
+    assert((idsOf(loaded.searchAuthor("martin")) == std::vector<std::string>{"B1", "E1"}));
+
+    // To and from a real file.
+    const std::string path = "bookmgmt_test_catalog.tmp";
+    saveCatalog(original, path);
+    const Catalog fromFile = loadCatalog(path);
+    assert(fromFile.size() == original.size() && fromFile.holdings("E1") == 5);
+    std::remove(path.c_str());
+    assert(throwsType<CatalogFormatError>([&] { (void)loadCatalog(path); }));  // gone now
+    assert(throwsType<std::runtime_error>(
+        [&] { saveCatalog(original, "/nonexistent-dir/x.txt"); }));
+
+    // Bad input is reported with CatalogFormatError.
+    auto loads = [](const std::string& s) {
+        std::istringstream is(s);
+        (void)loadCatalog(is);
+    };
+    assert(throwsType<CatalogFormatError>([&] { loads("Spaceship|X1|t|p|2020|100|0\n"); }));
+    assert(throwsType<CatalogFormatError>([&] { loads("Thesis|T|t|u|2020|0|0|PhD\n"); }));  // too few
+    assert(throwsType<CatalogFormatError>([&] { loads("Thesis|T|t|u|abc|0|0|PhD|Dr\n"); }));  // year
+    assert(throwsType<CatalogFormatError>([&] { loads("Thesis|T|t|u|2020|0|0|PhD|Dr|x\n"); }));  // extra
+    assert(throwsType<CatalogFormatError>([&] { loads("Thesis|T|t|u|2020|-5|0|PhD|Dr\n"); }));  // price
+    assert(throwsType<CatalogFormatError>([&] { loads("Thesis|T|t|u|2020|0|-1|PhD|Dr\n"); }));  // holdings
+    assert(throwsType<CatalogFormatError>([&] { loads("Book|B|t|p|2020|100|0|1|A|i|1|7\n"); }));  // binding
+    assert(throwsType<CatalogFormatError>([&] {
+        loads("Thesis|T|t|u|2020|0|0|PhD|Dr\nThesis|T|t|u|2020|0|0|PhD|Dr\n");  // same id twice
+    }));
+
+    // Comments and blank lines are skipped; an empty file is an empty catalogue.
+    std::istringstream commented("# comment\n\nThesis|T|t|u|2020|0|0|PhD|Dr\n");
+    assert(loadCatalog(commented).size() == 1);
+    std::istringstream empty("");
+    assert(loadCatalog(empty).empty());
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -769,6 +877,7 @@ int main() {
     testAllOrNothingBatch();
     testVendors();
     testSearches();
+    testSaveLoad();
     std::cout << "All tests passed\n";
     return 0;
 }
