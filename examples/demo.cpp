@@ -248,5 +248,22 @@ int main() {
                   << " copies out;  E001: " << catalog.onLoan("E001") << " of "
                   << catalog.holdings("E001") << " seats in use\n";
     }
+        {
+        std::cout << "\n=== Currencies ===\n";
+        const Money inr = Money::of(450);
+        const Money usd = Money::of(12, 50, "USD");
+        std::cout << "inr = " << inr << ", usd = " << usd << "  (the default currency is INR)\n";
+        std::cout << "usd + usd = " << usd + usd << "\n";
+        try {
+            std::cout << "inr + usd = " << inr + usd << "\n";
+        } catch (const CurrencyMismatchError& e) {
+            std::cout << "adding: CurrencyMismatchError: " << e.what() << "\n";
+        }
+        try {
+            std::cout << "inr < usd is " << (inr < usd) << "\n";
+        } catch (const CurrencyMismatchError& e) {
+            std::cout << "comparing: CurrencyMismatchError: " << e.what() << "\n";
+        }
+    }
     return 0;
 }

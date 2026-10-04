@@ -924,6 +924,82 @@ static void testLending() {
     acq.cancel(order);
     assert(c2.holdings("B2") == 0 && b.spent().isZero());
 }
+static void testCurrency() {
+    // The default currency is INR, so everything created without one still works.
+    assert(Money::of(10).currency() == "INR");
+    assert(Money().currency() == "INR");
+    assert(Money::fromMinor(1050).currency() == "INR");
+    assert(Money::of(10) == Money::of(10, 0, "INR"));
+    assert(Money::of(10) == Money::of(10, 0, "inr"));  // lower case is accepted
+    const Money usd = Money::of(12, 50, "USD");
+    const Money eur = Money::of(12, 50, "EUR");
+    assert(usd.currency() == "USD" && usd.minorUnits() == 1250);
+    assert(Money::fromMinor(500, "usd") == Money::of(5, 0, "USD"));
+    assert(usd.sameCurrency(Money::of(1, 0, "USD")) && !usd.sameCurrency(eur));
+
+    // In the same currency, arithmetic and comparisons work and keep the currency.
+    assert(usd + Money::of(0, 50, "USD") == Money::of(13, 0, "USD"));
+    assert((usd - Money::of(2, 50, "USD")).currency() == "USD");
+    assert(usd * 3 == Money::of(37, 50, "USD") && (usd * 3).currency() == "USD");
+    assert(usd.scaled(1, 2) == Money::of(6, 25, "USD"));
+    Money total = Money::of(0, 0, "USD");
+    total += usd;
+    total += usd;
+    assert(total == Money::of(25, 0, "USD"));
+    assert(usd < Money::of(13, 0, "USD") && usd <= usd && usd >= usd);
+    assert(usd > Money::of(1, 0, "USD") && usd != Money::of(1, 0, "USD"));
+
+    // Different currencies: every add, subtract and comparison throws.
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd + eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd - eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { Money m = usd; m += eur; }));
+    assert(throwsType<CurrencyMismatchError>([&] { Money m = usd; m -= eur; }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd == eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd != eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd < eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd <= eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd > eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(usd >= eur); }));
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(Money::of(5) + usd); }));  // INR + USD
+    assert(throwsType<CurrencyMismatchError>([&] { (void)(Money() == usd); }));
+    std::string message;
+    try {
+        (void)(usd + eur);
+    } catch (const CurrencyMismatchError& e) {
+        message = e.what();
+    }
+    assert(message.find("USD") != std::string::npos && message.find("EUR") != std::string::npos);
+    Money keep = usd;
+    try {
+        keep += eur;
+    } catch (const CurrencyMismatchError&) {
+    }
+    assert(keep == usd);  // a refused operation changes nothing
+
+    // Invalid currency codes.
+    assert(throwsType<std::invalid_argument>([&] { (void)Money::of(1, 0, "US"); }));
+    assert(throwsType<std::invalid_argument>([&] { (void)Money::of(1, 0, "USDX"); }));
+    assert(throwsType<std::invalid_argument>([&] { (void)Money::of(1, 0, "U$D"); }));
+    assert(throwsType<std::invalid_argument>([&] { (void)Money::fromMinor(1, ""); }));
+
+    // Printing: INR looks as before; another currency shows its code.
+    assert(Money::of(5, 25).toString() == "5.25");
+    assert(usd.toString() == "12.50 USD");
+    assert(Money::of(-3, 5, "EUR").toString() == "-3.05 EUR");
+    std::ostringstream os;
+    os << usd << " / " << Money::of(3);
+    assert(os.str() == "12.50 USD / 3.00");
+
+    // Costs keep the currency of the price, and an amount in another currency
+    // cannot be checked against an INR budget.
+    Book usdBook("U1", "T", std::vector<std::string>{"A"}, "i", "P", 2020,
+                 Money::of(10, 0, "USD"));
+    assert(usdBook.costFor(2) == Money::of(20, 0, "USD"));
+    assert(usdBook.costFor(12) == Money::of(108, 0, "USD"));  // 10% bulk discount, still USD
+    Budget budget(Money::of(1000));
+    assert(throwsType<CurrencyMismatchError>(
+        [&] { (void)budget.check(ResourceCategory::Book, 1, usd); }));
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -946,6 +1022,7 @@ int main() {
     testSearches();
     testSaveLoad();
     testLending();
+    testCurrency();
     std::cout << "All tests passed\n";
     return 0;
 }

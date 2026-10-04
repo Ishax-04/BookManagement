@@ -65,4 +65,9 @@ class LendingError : public LibraryError {
 public:
     using LibraryError::LibraryError;
 };
+// Thrown when amounts in different currencies are added, subtracted or compared.
+class CurrencyMismatchError : public LibraryError {
+public:
+    using LibraryError::LibraryError;
+};
 }  // namespace bookmgmt
