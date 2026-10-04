@@ -1,6 +1,7 @@
 #include "bookmgmt/Acquisition.h"
 
 #include <iomanip>
+#include <map>
 #include <ostream>
 #include <stdexcept>
 
@@ -133,9 +134,55 @@ const PurchaseRecord& AcquisitionManager::cancel(int orderNo) {
 }
 
 std::vector<PurchaseRecord> AcquisitionManager::processBatch(
-    const std::vector<PurchaseRequest>& reqs) {
+    const std::vector<PurchaseRequest>& reqs, BatchMode mode) {
     std::vector<PurchaseRecord> results;
     results.reserve(reqs.size());
+
+    if (mode == BatchMode::AllOrNothing) {
+        // Dry run on copies of the budgets, so nothing real changes unless every
+        // request fits. Earlier requests use up quota that later ones would need.
+        std::map<std::string, Budget> trial;  // copy of each budget used, by department
+        std::vector<std::string> reasons(reqs.size());
+        bool anyRejected = false;
+        for (std::size_t i = 0; i < reqs.size(); ++i) {
+            const PurchaseRequest& req = reqs[i];
+            const Resource* r = catalog_.find(req.resourceId);
+            std::string departmentWhy;
+            Budget* real = budgetFor(req.department, departmentWhy);
+            std::string& why = reasons[i];
+            if (!r) {
+                why = "resource not found: " + req.resourceId;
+            } else if (req.quantity <= 0) {
+                why = "quantity must be positive";
+            } else if (!real) {
+                why = departmentWhy;
+            } else {
+                auto it = trial.find(req.department);
+                if (it == trial.end()) it = trial.emplace(req.department, *real).first;
+                const PriceQuote q = price(*r, req.quantity);
+                why = it->second.check(r->category(), req.quantity, q.total, req.resourceId);
+                if (why.empty())
+                    it->second.commit(r->category(), req.quantity, q.total, req.resourceId);
+            }
+            if (!why.empty()) anyRejected = true;
+        }
+        if (anyRejected) {
+            for (std::size_t i = 0; i < reqs.size(); ++i) {
+                const PurchaseRequest& req = reqs[i];
+                const Resource* r = catalog_.find(req.resourceId);
+                PriceQuote q{};
+                if (r && req.quantity > 0) q = price(*r, req.quantity);
+                const std::string why =
+                    reasons[i].empty()
+                        ? "not bought: all-or-nothing batch has a rejected request"
+                        : reasons[i];
+                results.push_back(
+                    record(r, req.resourceId, req.quantity, q, false, why, req.department));
+            }
+            return results;
+        }
+    }
+
     for (const auto& req : reqs) {
         const Resource* r = catalog_.find(req.resourceId);
         std::string departmentWhy;

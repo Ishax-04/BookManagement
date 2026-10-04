@@ -160,5 +160,18 @@ int main() {
                   << ", carrying 50% into next year\n";
         year1.nextYear(50).print(std::cout);
     }
+        {
+        std::cout << "\n=== All-or-nothing batch ===\n";
+        Budget batchBudget(Money::of(5000));
+        batchBudget.setQuota(ResourceCategory::Book, {5, Money::of(5000)});
+        AcquisitionManager batcher(catalog, batchBudget);
+        const std::vector<PurchaseRequest> reqs = {{"B001", 3}, {"B001", 3}};  // 6 > 5 units
+        batcher.processBatch(reqs, BatchMode::AllOrNothing);
+        batcher.printReport(std::cout);
+        std::cout << "Spent after the all-or-nothing batch: " << batchBudget.spent() << "\n";
+        std::cout << "\nSame batch, each request on its own:\n";
+        batcher.processBatch(reqs);
+        batcher.printReport(std::cout);
+    }
     return 0;
 }

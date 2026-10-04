@@ -553,6 +553,59 @@ static void testRollover() {
     // Rounding: half of 10.01 is 5.005, which rounds to 5.01.
     assert(Budget(Money::fromMinor(1001)).nextYear(50).total() == Money::fromMinor(1502));
 }
+static void testAllOrNothingBatch() {
+    Catalog c;
+    c.emplace<Book>("B1", "One", std::vector<std::string>{"A"}, "i1", "P", 2020,
+                    Money::of(100));
+    c.emplace<Book>("B2", "Two", std::vector<std::string>{"A"}, "i2", "P", 2020,
+                    Money::of(100));
+    Budget b(Money::of(1000));
+    b.setQuota(ResourceCategory::Book, {5, Money::of(1000)});
+    AcquisitionManager acq(c, b);
+
+    // Each request fits alone (3 and 4 units), but together they break the
+    // 5-unit quota: nothing is bought.
+    const auto res1 = acq.processBatch({{"B1", 3}, {"B1", 4}}, BatchMode::AllOrNothing);
+    assert(res1.size() == 2 && !res1[0].approved && !res1[1].approved);
+    assert(res1[0].reason.find("all-or-nothing") != std::string::npos);
+    assert(res1[1].reason.find("unit quota") != std::string::npos);
+    assert(c.holdings("B1") == 0 && b.spent().isZero());
+    assert(b.usageFor(ResourceCategory::Book).units == 0);
+    assert(acq.history().size() == 2 && acq.totalSpent().isZero());
+
+    // An unknown resource also stops the whole batch.
+    const auto res2 = acq.processBatch({{"B1", 1}, {"nope", 1}}, BatchMode::AllOrNothing);
+    assert(!res2[0].approved && !res2[1].approved);
+    assert(res2[1].reason == "resource not found: nope");
+    assert(c.holdings("B1") == 0 && b.spent().isZero());
+
+    // A batch that fits is bought in full.
+    const auto res3 = acq.processBatch({{"B1", 2}, {"B2", 3}}, BatchMode::AllOrNothing);
+    assert(res3[0].approved && res3[1].approved);
+    assert(c.holdings("B1") == 2 && c.holdings("B2") == 3);
+    assert(b.spent() == Money::of(500));
+
+    // An empty batch is fine.
+    assert(acq.processBatch({}, BatchMode::AllOrNothing).empty());
+
+    // The default mode is unchanged: each request is judged on its own.
+    Budget b2(Money::of(1000));
+    b2.setQuota(ResourceCategory::Book, {5, Money::of(1000)});
+    AcquisitionManager acq2(c, b2);
+    const auto res4 = acq2.processBatch({{"B1", 3}, {"B1", 4}});
+    assert(res4[0].approved && !res4[1].approved);
+    assert(b2.spent() == Money::of(300));
+
+    // Works with department budgets too.
+    DepartmentBudgets depts;
+    depts.add("Physics", Money::of(500));
+    AcquisitionManager acq3(c, depts);
+    const auto res5 = acq3.processBatch({{"B1", 1, "Physics"}, {"B1", 1, "Chemistry"}},
+                                        BatchMode::AllOrNothing);
+    assert(!res5[0].approved && !res5[1].approved);
+    assert(res5[1].reason == "unknown department: Chemistry");
+    assert(depts.get("Physics").spent().isZero());
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -570,6 +623,7 @@ int main() {
     testDepartments();
     testQuotaWarnings();
     testRollover();
+    testAllOrNothingBatch();
     std::cout << "All tests passed\n";
     return 0;
 }

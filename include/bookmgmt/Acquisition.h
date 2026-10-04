@@ -43,6 +43,11 @@ struct PriceQuote {
     Money tax;
     Money total;
 };
+// How processBatch treats a batch of requests.
+enum class BatchMode {
+    Independent,  // each request is approved or rejected on its own (the default)
+    AllOrNothing  // if any request would be rejected, nothing is bought
+};
 
 class AcquisitionManager {
 public:
@@ -84,7 +89,8 @@ public:
     // Processes requests in order; each is approved or rejected on its own
     // (never throws for a rejected request). Every outcome is recorded.
     // EXTENSION POINT: priority ordering, all-or-nothing batches, ...
-    std::vector<PurchaseRecord> processBatch(const std::vector<PurchaseRequest>& reqs);
+    std::vector<PurchaseRecord> processBatch(const std::vector<PurchaseRequest>& reqs,
+                                             BatchMode mode = BatchMode::Independent);
 
     const std::vector<PurchaseRecord>& history() const { return history_; }
     // Totals count approved purchases and subtract cancellations.
