@@ -112,5 +112,26 @@ int main() {
     });
     titled.printReport(std::cout);
     titleBudget.print(std::cout);
+        std::cout << "\n=== Cancellation ===\n";
+    Budget cancelBudget(Money::of(5000));
+    cancelBudget.setQuota(ResourceCategory::Book, {10, Money::of(3000)});
+    AcquisitionManager canceller(catalog, cancelBudget);
+    const int orderNo = canceller.purchase("B001", 3).orderNo;  // 1350
+    std::cout << "B001 holdings after buying 3 more: " << catalog.holdings("B001") << "\n";
+    canceller.cancel(orderNo);
+    std::cout << "B001 holdings after cancelling:    " << catalog.holdings("B001") << "\n";
+    canceller.printReport(std::cout);
+    cancelBudget.print(std::cout);
+    try {
+        canceller.cancel(orderNo);
+    } catch (const OrderNotCancellableError& e) {
+        std::cout << "OrderNotCancellableError: " << e.what() << "\n";
+    }
+    try {
+        canceller.cancel(99);
+    } catch (const OrderNotFoundError& e) {
+        std::cout << "OrderNotFoundError: " << e.what() << "\n";
+    }
+        
     return 0;
 }
