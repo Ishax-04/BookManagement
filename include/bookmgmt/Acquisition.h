@@ -9,8 +9,8 @@
 
 #include "bookmgmt/Budget.h"
 #include "bookmgmt/Catalog.h"
-#include "bookmgmt/Departments.h"
-#include "bookmgmt/Tax.h"
+#include "bookmgmt/MT26166_Departments.h"
+#include "bookmgmt/MT26166_Tax.h"
 
 namespace bookmgmt {
 

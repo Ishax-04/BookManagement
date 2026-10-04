@@ -1,5 +1,6 @@
+// MT26166 Ishwaani Batra
 
-#include "bookmgmt/Thesis.h"
+#include "bookmgmt/MT26166_Thesis.h"
 
 #include <ostream>
 

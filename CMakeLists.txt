@@ -10,10 +10,10 @@ add_library(bookmgmt
     src/Resource.cpp
     src/Book.cpp
     src/ElectronicResource.cpp
-    src/Journal.cpp
-    src/EBook.cpp
-    src/AudioBook.cpp
-    src/Thesis.cpp
+    src/MT26166_Journal.cpp
+    src/MT26166_EBook.cpp
+    src/MT26166_AudioBook.cpp
+    src/MT26166_Thesis.cpp
     src/Budget.cpp
     src/Catalog.cpp
     src/Acquisition.cpp
