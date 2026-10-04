@@ -173,5 +173,21 @@ int main() {
         batcher.processBatch(reqs);
         batcher.printReport(std::cout);
     }
+        {
+        std::cout << "\n=== Vendors ===\n";
+        VendorList vendors;
+        vendors.addOffer("B001", "BookWorld", Money::of(430));
+        vendors.addOffer("B001", "PageTurner", Money::of(410));
+        vendors.addOffer("B001", "ReadMore", Money::of(445));
+        Budget vendorBudget(Money::of(10000));
+        AcquisitionManager buyer(catalog, vendorBudget);
+        buyer.setVendors(vendors);
+        const VendorOffer* best = vendors.cheapest("B001");
+        std::cout << "List price of B001: " << catalog.get("B001").unitPrice() << "\n";
+        std::cout << "Cheapest vendor:    " << best->vendor << " at " << best->unitPrice << "\n";
+        buyer.purchase("B001", 3);  // 3 x 410 = 1230
+        buyer.purchase("B002", 1);  // no offers: list price (hardcover)
+        buyer.printReport(std::cout);
+    }
     return 0;
 }

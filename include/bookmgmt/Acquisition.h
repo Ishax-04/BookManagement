@@ -11,6 +11,7 @@
 #include "bookmgmt/Catalog.h"
 #include "bookmgmt/MT26166_Departments.h"
 #include "bookmgmt/MT26166_Tax.h"
+#include "bookmgmt/MT26166_Vendors.h"
 
 namespace bookmgmt {
 
@@ -35,6 +36,7 @@ struct PurchaseRecord {
     int cancelsOrder = 0;         // order number cancelled (0 if not a cancellation)
     std::string department = {};  // department charged (empty if none)
     std::string warning = {};     // set when the category is past 80% of a quota
+    std::string vendor = {};      // vendor the order was bought from (empty if none)
 };
 
 // Price of a request: what the resource costs, the tax on it, and the total.
@@ -42,6 +44,7 @@ struct PriceQuote {
     Money preTax;
     Money tax;
     Money total;
+    std::string vendor = {};  // cheapest vendor used for the price (empty if none)
 };
 // How processBatch treats a batch of requests.
 enum class BatchMode {
@@ -60,6 +63,11 @@ public:
     // the post-tax cost.
     void setTaxPolicy(const TaxPolicy& policy) { taxPolicy_ = policy; }
     const TaxPolicy& taxPolicy() const { return taxPolicy_; }
+    
+    // Vendors: if a resource has offers, every quote and purchase uses the
+    // cheapest one (otherwise its list price). The list is not copied, so it
+    // must outlive the manager.
+    void setVendors(const VendorList& vendors) { vendors_ = &vendors; }
 
     // Total payable for a request, including tax, without buying anything.
     // Throws NotFoundError.
@@ -114,6 +122,7 @@ private:
     std::vector<PurchaseRecord> history_;
     std::set<int> cancelled_;  // order numbers already cancelled
     TaxPolicy taxPolicy_;
+    const VendorList* vendors_ = nullptr;
     int nextOrderNo_ = 1;
 };
 

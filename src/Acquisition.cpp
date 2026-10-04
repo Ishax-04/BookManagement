@@ -44,9 +44,11 @@ Budget* AcquisitionManager::budgetFor(const std::string& department,
 }
 
 PriceQuote AcquisitionManager::price(const Resource& r, int quantity) const {
-    const Money pre = r.costFor(quantity);  // may throw invalid_argument
+    const VendorOffer* offer = vendors_ ? vendors_->cheapest(r.id()) : nullptr;
+    const Money pre = offer ? r.costAtUnitPrice(quantity, offer->unitPrice)
+                            : r.costFor(quantity);  // may throw invalid_argument
     const Money tax = taxPolicy_.taxOn(r, pre);
-    return PriceQuote{pre, tax, pre + tax};
+    return PriceQuote{pre, tax, pre + tax, offer ? offer->vendor : std::string()};
 }
 
 Money AcquisitionManager::quote(const std::string& id, int quantity) const {
@@ -86,6 +88,7 @@ PurchaseRecord& AcquisitionManager::record(const Resource* r, const std::string&
         r ? r->category() : ResourceCategory::Book, qty, q.total, approved,
         std::move(reason), q.preTax, q.tax});
     history_.back().department = department;
+    history_.back().vendor = q.vendor;
     return history_.back();
 }
 
@@ -126,7 +129,7 @@ const PurchaseRecord& AcquisitionManager::cancel(int orderNo) {
 
     PurchaseRecord& rec =
         record(&r, original.resourceId, original.quantity,
-               PriceQuote{original.preTaxCost, original.tax, original.cost}, true, {},
+               PriceQuote{original.preTaxCost, original.tax, original.cost, original.vendor}, true, {},
                original.department);
     rec.isCancellation = true;
     rec.cancelsOrder = orderNo;
@@ -232,6 +235,7 @@ void AcquisitionManager::printReport(std::ostream& os) const {
            << ((rec.isCancellation ? "-" : "") + rec.cost.toString()) << std::left << "  "
            << rec.title;
         if (!rec.department.empty()) os << "  {" << rec.department << "}";
+        if (!rec.vendor.empty()) os << "  (vendor: " << rec.vendor << ")";
         if (rec.isCancellation) os << "  (cancels #" << rec.cancelsOrder << ")";
         if (!rec.tax.isZero())
             os << "  [pre-tax " << rec.preTaxCost << " + tax " << rec.tax << "]";

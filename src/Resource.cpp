@@ -50,7 +50,22 @@ Money Resource::applyPrintBulkDiscount(Money total, int copies) {
 
 Money Resource::costFor(int quantity) const {
     requirePositive(quantity);
-    return applyPrintBulkDiscount(unitPrice_ * quantity, quantity);
+    return applyPrintBulkDiscount(unitPrice() * quantity, quantity);
+}
+
+Money Resource::costAtUnitPrice(int quantity, Money price) const {
+    if (price.isNegative()) throw std::invalid_argument("price must not be negative");
+    // Price this resource at `price` for the duration of the call; the old
+    // value is restored even if costFor throws.
+    struct Restore {
+        explicit Restore(std::optional<Money>& s) : slot(s), saved(s) {}
+        ~Restore() { slot = saved; }
+        std::optional<Money>& slot;
+        std::optional<Money> saved;
+    };
+    Restore restore(priceOverride_);
+    priceOverride_ = price;
+    return costFor(quantity);
 }
 
 void Resource::print(std::ostream& os) const {

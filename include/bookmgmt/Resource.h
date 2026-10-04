@@ -6,6 +6,7 @@
 //   └── ElectronicResource
 
 #include <iosfwd>
+#include <optional>
 #include <string>
 
 #include "bookmgmt/Money.h"
@@ -33,7 +34,7 @@ public:
     const std::string& title() const { return title_; }
     const std::string& publisher() const { return publisher_; }
     int year() const { return year_; }
-    Money unitPrice() const { return unitPrice_; }
+    Money unitPrice() const { return priceOverride_ ? *priceOverride_ : unitPrice_; }
     void setUnitPrice(Money price);
 
     virtual ResourceCategory category() const = 0;
@@ -44,6 +45,10 @@ public:
     // licences. Default: unitPrice * quantity. Throws if quantity <= 0.
     // EXTENSION POINT: override for discounts, fees, tiered pricing, ...
     virtual Money costFor(int quantity) const;
+    
+    // What `quantity` units would cost if the unit price were `price` (for
+    // example a vendor's offer). The resource itself is not changed.
+    Money costAtUnitPrice(int quantity, Money price) const;
 
     // Writes a multi-line human-readable description.
     void print(std::ostream& os) const;
@@ -63,6 +68,7 @@ private:
     std::string publisher_;
     int year_;
     Money unitPrice_;
+    mutable std::optional<Money> priceOverride_;  // only set inside costAtUnitPrice()
 };
 
 std::ostream& operator<<(std::ostream& os, const Resource& r);

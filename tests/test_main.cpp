@@ -606,6 +606,86 @@ static void testAllOrNothingBatch() {
     assert(res5[1].reason == "unknown department: Chemistry");
     assert(depts.get("Physics").spent().isZero());
 }
+static void testVendors() {
+    Catalog c;
+    c.emplace<Book>("B1", "One", std::vector<std::string>{"A"}, "i1", "P", 2020,
+                    Money::of(100));
+    c.emplace<Book>("B2", "Two", std::vector<std::string>{"A"}, "i2", "P", 2020,
+                    Money::of(100));
+    c.emplace<Book>("B3", "Three", std::vector<std::string>{"A"}, "i3", "P", 2020,
+                    Money::of(100));
+    c.emplace<ElectronicResource>("R1", "DB", "P", 2026, Money::of(10), "url",
+                                  LicenseModel::AnnualSubscription, Money::of(50));
+
+    VendorList vendors;
+    assert(!vendors.hasOffers("B1") && vendors.cheapest("B1") == nullptr);
+    vendors.addOffer("B1", "VendorA", Money::of(90));
+    vendors.addOffer("B1", "VendorB", Money::of(80));
+    vendors.addOffer("B1", "VendorC", Money::of(95));
+    assert(vendors.offers("B1").size() == 3);
+    assert(vendors.cheapest("B1")->vendor == "VendorB");
+    assert(vendors.cheapest("B1")->unitPrice == Money::of(80));
+
+    // A tie goes to the vendor added first; adding a vendor again updates its price.
+    vendors.addOffer("B2", "First", Money::of(70));
+    vendors.addOffer("B2", "Second", Money::of(70));
+    assert(vendors.cheapest("B2")->vendor == "First");
+    vendors.addOffer("B2", "Second", Money::of(60));
+    assert(vendors.offers("B2").size() == 2);
+    assert(vendors.cheapest("B2")->vendor == "Second");
+    vendors.addOffer("R1", "VendorX", Money::of(8));
+    vendors.addOffer("R1", "VendorY", Money::of(6));
+    assert(throwsType<std::invalid_argument>([&] { vendors.addOffer("B1", "", Money::of(1)); }));
+    assert(throwsType<std::invalid_argument>(
+        [&] { vendors.addOffer("B1", "V", Money::fromMinor(-1)); }));
+
+    Budget b(Money::of(10000));
+    b.setQuota(ResourceCategory::Book, {20, Money::of(250)});
+    AcquisitionManager acq(c, b);
+    acq.setVendors(vendors);
+
+    // Quotes and purchases use the cheapest vendor's price, not the list price.
+    assert(acq.quote("B1", 3) == Money::of(240));
+    assert(acq.quote("B1", 12) == Money::of(864));  // 12 x 80 with the 10% bulk discount
+    const PurchaseRecord r1 = acq.purchase("B1", 3);  // 240 fits the 250 quota (3 x 100 would not)
+    assert(r1.approved && r1.vendor == "VendorB" && r1.cost == Money::of(240));
+    assert(c.get("B1").unitPrice() == Money::of(100));  // the list price is unchanged
+    assert(c.holdings("B1") == 3 && b.spent() == Money::of(240));
+
+    // A resource with no offers is bought at its list price, with no vendor.
+    b.setQuota(ResourceCategory::Book, {20, Money::of(1000)});
+    const PurchaseRecord r2 = acq.purchase("B3", 1);
+    assert(r2.vendor.empty() && r2.cost == Money::of(100));
+
+    // Electronic resources: platform fee plus seats at the cheapest seat price.
+    const PurchaseRecord r3 = acq.purchase("R1", 5);
+    assert(r3.vendor == "VendorY" && r3.cost == Money::of(80));  // 50 + 5 x 6
+
+    // Batches record the vendor too.
+    const auto res = acq.processBatch({{"B1", 1}, {"B3", 1}});
+    assert(res[0].approved && res[0].vendor == "VendorB");
+    assert(res[1].approved && res[1].vendor.empty());
+
+    // Cancelling keeps the vendor on the cancellation record and refunds its cost.
+    const Money before = b.spent();
+    const PurchaseRecord cr = acq.cancel(r1.orderNo);
+    assert(cr.isCancellation && cr.vendor == "VendorB" && cr.cost == Money::of(240));
+    assert(b.spent() == before - Money::of(240));
+
+    std::ostringstream os;
+    acq.printReport(os);
+    assert(os.str().find("(vendor: VendorB)") != std::string::npos);
+
+    // The manager reads the list, so a new, cheaper offer is used at once.
+    vendors.addOffer("B1", "VendorD", Money::of(50));
+    assert(acq.quote("B1", 2) == Money::of(100));
+
+    // Without a vendor list the list price is used, as before.
+    Budget b2(Money::of(10000));
+    AcquisitionManager plain(c, b2);
+    assert(plain.quote("B1", 3) == Money::of(300));
+    assert(plain.purchase("B1", 1).vendor.empty());
+}
 int main() {
     testMoney();
     testResourcesAndCost();
@@ -624,6 +704,7 @@ int main() {
     testQuotaWarnings();
     testRollover();
     testAllOrNothingBatch();
+    testVendors();
     std::cout << "All tests passed\n";
     return 0;
 }
