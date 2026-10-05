@@ -93,7 +93,7 @@ added wins a tie), and the vendor is stored in the order record and shown in the
 report. Choosing by unit price also gives the lowest total, because every cost rule
 is non-decreasing in the unit price. To reuse the real cost rules
 (hardcover, bulk discount, platform fee), `Resource::costAtUnitPrice` prices the
-resource temporarily at the vendor's price and restores it afterwards.
+resource temporarily at the vendor's price and restores it afterwards. Vendor price replaces the catalogue price when offers exist (the catalogue price is the fallback); discounts and surcharges apply to the vendor price, and tax (Q6) is added on top.
 
 **Q13 Searches and save/load.** `Resource` has two virtual functions,
 `authorNames()` and `standardNumber()` (ISBN or ISSN), so the `Catalog` searches

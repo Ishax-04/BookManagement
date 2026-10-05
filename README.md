@@ -193,3 +193,13 @@ the classes they add.
 
 19. ★★ Add a currency code to `Money`; adding amounts in different
     currencies should throw an exception.
+
+## Use of AI
+
+Tool used: Claude (Anthropic), via Claude Code / claude.ai.
+
+Prompts (summarised, in order):
+1. Shared the assignment PDF and asked for a plan and step-by-step help (VS Code + WSL, beginner) to do Q1 and Q2 first.
+2. Asked for each of Q3 to Q16 in turn, one question per commit, with tests in tests/test_main.cpp and demo sections in examples/demo.cpp.
+3. Pasted compiler errors, failing assertions and git/bash output and asked for fixes.
+4. Pasted the instructor's file-naming rules and asked to check and rename files (RollNo_Name prefix, first-line comment).All code was built, tested and committed by me; the AI suggested code and commands.
